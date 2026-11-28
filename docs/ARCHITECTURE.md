@@ -1,7 +1,7 @@
 # Architecture
 
 ## Stack decision
-Flutter mobile/web with Supabase Auth, PostgreSQL, Realtime and Edge Functions. The invite-only schema and draft function are deployed to the Ngobrol Supabase project. The function calls a private Hugging Face Space and passed a hosted smoke test using synthetic data. Flutter pilot access and production AI capacity are still open.
+Flutter mobile/web with Supabase Auth, PostgreSQL, Realtime and Edge Functions. The invite-only schema and draft function are deployed to the Ngobrol Supabase project. The function calls a private Hugging Face Space and passed a hosted smoke test using synthetic data. Flutter pilot access is available as an opt-in build mode. Production AI capacity is still open.
 
 ## Current web playtest
 
@@ -14,7 +14,7 @@ The web release bundles its app assets and Flutter CanvasKit resources. Branch C
 ## Target boundaries
 Flutter feature modules (discover, topic, talk, map, proposals/review, evidence, rewards, profile/moderation) → repository interfaces (local demo / Supabase) → Supabase Auth + PostgreSQL/RLS. Realtime authorized event stream; Edge Functions for orchestration, rate limits, AI provider calls and queue. Database transactions/RPC for authoritative version and XP operations. Treat model output and player posts as untrusted. Avoid exposing privileged functions or keys.
 
-The first [pilot slice](../supabase/README.md) uses operator-managed memberships. It exposes topic-scoped reads, idempotent post creation and service-only draft reservation. The Flutter playtest still uses its existing demo repository.
+The first [pilot slice](../supabase/README.md) uses operator-managed memberships. It exposes topic-scoped reads, idempotent post creation and service-only draft reservation. The Flutter pilot uses the caller's Auth session, fetches invited topics under RLS, and loads draft citations from their topic. Web and Android use the same repository. The offline playtest uses its in-memory session and optional demo repository.
 
 ## Proposed persistent model
 | Entity | Key fields / constraints |

@@ -1,0 +1,316 @@
+import 'dart:math';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'backend.dart';
+
+typedef PilotAccount = ({String id, String email});
+typedef PilotTopic = ({String id, String title});
+typedef PilotPostRequest = ({String id, String kind, String body});
+typedef PilotDraftRequest = ({String id, List<String> sources});
+
+final _random = Random.secure();
+
+String pilotRequestId() {
+  final bytes = List.generate(16, (_) => _random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
+enum PilotDraftStatus {
+  generating('Generating'),
+  pendingReview('Pending review'),
+  failed('Generation failed');
+
+  const PilotDraftStatus(this.label);
+  final String label;
+
+  factory PilotDraftStatus.fromRow(String value) => switch (value) {
+    'generating' => generating,
+    'pending_review' => pendingReview,
+    'failed' => failed,
+    _ => throw const FormatException('Unknown proposal status.'),
+  };
+}
+
+class PilotDraft {
+  const PilotDraft({
+    required this.id,
+    required this.request,
+    required this.isMine,
+    required this.status,
+    required this.items,
+  });
+
+  final String id;
+  final PilotDraftRequest request;
+  final bool isMine;
+  final PilotDraftStatus status;
+  final List<PilotDraftItem> items;
+}
+
+typedef PilotDraftItem = ({
+  String kind,
+  String title,
+  String? notes,
+  List<String> sourceIds,
+});
+typedef PilotDiscussion = ({
+  List<SharedPost> posts,
+  List<PilotDraft> drafts,
+  Map<String, SharedPost> sources,
+});
+
+class PilotException implements Exception {
+  const PilotException(this.message, {this.accessLost = false});
+
+  final String message;
+  final bool accessLost;
+}
+
+abstract interface class PilotBackend {
+  PilotAccount? get account;
+  Stream<PilotAccount?> get accounts;
+  Future<void> signIn(String email, String password);
+  Future<void> signOut();
+  Future<List<PilotTopic>> topics();
+  Future<PilotDiscussion> discussion(String topicId);
+  Future<SharedPost> post(String topicId, PilotPostRequest request);
+  Future<PilotDraftStatus> draft(String topicId, PilotDraftRequest request);
+}
+
+class SupabasePilotBackend implements PilotBackend {
+  SupabasePilotBackend(this.client);
+
+  final SupabaseClient client;
+  static const _postColumns = 'id,author_id,kind,body,created_at';
+
+  static Future<SupabasePilotBackend> connect() async {
+    const url = String.fromEnvironment('SUPABASE_URL');
+    const key = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        uri.host.isEmpty ||
+        (uri.scheme != 'https' &&
+            !(uri.scheme == 'http' &&
+                const {'localhost', '127.0.0.1', '::1'}.contains(uri.host))) ||
+        !key.startsWith('sb_publishable_')) {
+      throw StateError('Pilot URL and publishable key are required.');
+    }
+    await Supabase.initialize(
+      url: url,
+      publishableKey: key,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: SharedPreferencesLocalStorage(
+          persistSessionKey: 'ngobrol-pilot-${uri.authority}-session',
+        ),
+      ),
+    );
+    return SupabasePilotBackend(Supabase.instance.client);
+  }
+
+  PilotAccount? _account(User? user) => user == null || user.isAnonymous
+      ? null
+      : (id: user.id, email: user.email ?? '');
+
+  @override
+  PilotAccount? get account => _account(client.auth.currentSession?.user);
+
+  @override
+  Stream<PilotAccount?> get accounts => client.auth.onAuthStateChange.map(
+    (event) => _account(event.session?.user),
+  );
+
+  @override
+  Future<void> signIn(String email, String password) async {
+    try {
+      await client.auth.signInWithPassword(email: email, password: password);
+    } on AuthException catch (error) {
+      if (error.code == 'invalid_credentials') {
+        throw const PilotException('Check your invited email and password.');
+      }
+      throw const PilotException('Sign-in is unavailable. Try again shortly.');
+    }
+  }
+
+  @override
+  Future<void> signOut() => client.auth.signOut(scope: SignOutScope.local);
+
+  @override
+  Future<List<PilotTopic>> topics() async {
+    final rows = await client
+        .from('pilot_topics')
+        .select('id,title')
+        .order('created_at', ascending: false)
+        .order('id');
+    return rows
+        .map((row) => (id: row['id'] as String, title: row['title'] as String))
+        .toList();
+  }
+
+  @override
+  Future<PilotDiscussion> discussion(String topicId) async {
+    final userId = account?.id;
+    final visible = await client
+        .from('pilot_topics')
+        .select('id')
+        .eq('id', topicId)
+        .maybeSingle();
+    if (visible == null) {
+      throw const PilotException(
+        'Topic access is unavailable.',
+        accessLost: true,
+      );
+    }
+    final pairs = await Future.wait([
+      client
+          .from('pilot_posts')
+          .select(_postColumns)
+          .eq('topic_id', topicId)
+          .order('created_at', ascending: false)
+          .order('id', ascending: false)
+          .limit(100),
+      client
+          .from('pilot_ai_drafts')
+          .select('id,requested_by,request_id,source_post_ids,status,result')
+          .eq('topic_id', topicId)
+          .order('created_at', ascending: false)
+          .order('id', ascending: false)
+          .limit(20),
+    ]);
+    final posts = pairs[0].reversed
+        .map((row) => SharedPost.fromRow(row, userId))
+        .toList();
+    final drafts = pairs[1].map((row) => _draft(row, userId)).toList();
+    final sources = {for (final post in posts) post.id: post};
+    final missing = {
+      for (final draft in drafts)
+        for (final id in draft.request.sources)
+          if (!sources.containsKey(id)) id,
+    };
+    if (missing.isNotEmpty) {
+      final rows = await client
+          .from('pilot_posts')
+          .select(_postColumns)
+          .eq('topic_id', topicId)
+          .inFilter('id', missing.toList());
+      for (final row in rows) {
+        final post = SharedPost.fromRow(row, userId);
+        sources[post.id] = post;
+      }
+    }
+    return (posts: posts, drafts: drafts, sources: sources);
+  }
+
+  @override
+  Future<SharedPost> post(String topicId, PilotPostRequest request) async {
+    final userId = account?.id;
+    try {
+      final row = await client.rpc<Map<String, dynamic>>(
+        'create_pilot_post',
+        params: {
+          'p_topic_id': topicId,
+          'p_request_id': request.id,
+          'p_kind': request.kind,
+          'p_body': request.body,
+        },
+      );
+      return SharedPost.fromRow(row, userId);
+    } on PostgrestException catch (error) {
+      if (error.code == '42501') {
+        throw const PilotException(
+          'Topic access is unavailable.',
+          accessLost: true,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<PilotDraftStatus> draft(
+    String topicId,
+    PilotDraftRequest request,
+  ) async {
+    try {
+      final response = await client.functions.invoke(
+        'pilot-ai-draft',
+        body: {
+          'topic_id': topicId,
+          'request_id': request.id,
+          'source_post_ids': request.sources,
+        },
+      );
+      return PilotDraftStatus.fromRow(
+        (response.data as Map)['status'] as String,
+      );
+    } on FunctionException catch (error) {
+      final details = error.details;
+      if (details is Map && details['status'] == 'failed')
+        return PilotDraftStatus.failed;
+      throw switch (error.status) {
+        401 || 403 => const PilotException(
+          'Your session could not be verified. Sign in again.',
+        ),
+        404 => const PilotException(
+          'Topic access is unavailable.',
+          accessLost: true,
+        ),
+        422 => const PilotException(
+          'Select posts that are available in this topic.',
+        ),
+        429 => const PilotException(
+          'Wait a minute before requesting another draft.',
+        ),
+        _ => const PilotException(
+          'AI is unavailable. Retry this request shortly.',
+        ),
+      };
+    }
+  }
+
+  PilotDraft _draft(Map<String, dynamic> row, String? userId) {
+    final result = (row['result'] as Map?)?['draft'] as Map?;
+    List<Map> section(String key) =>
+        ((result?[key] as List?) ?? []).cast<Map>();
+    List<String> ids(Map item) =>
+        (item['source_post_ids'] as List).cast<String>();
+    return PilotDraft(
+      id: row['id'] as String,
+      request: (id: row['request_id'] as String, sources: ids(row)),
+      isMine: row['requested_by'] == userId,
+      status: PilotDraftStatus.fromRow(row['status'] as String),
+      items: [
+        for (final factor in section('factors'))
+          (
+            kind: 'Factor',
+            title: factor['label'] as String,
+            notes: factor['definition'] as String,
+            sourceIds: ids(factor),
+          ),
+        for (final link in section('links'))
+          (
+            kind: link['polarity'] == '+'
+                ? 'Same direction (+)'
+                : 'Opposite direction (−)',
+            title: '${link['source']} → ${link['target']}',
+            notes:
+                "${link['rationale']}\n\nUncertainty\n${link['uncertainty']}",
+            sourceIds: ids(link),
+          ),
+        for (final question in section('questions'))
+          (
+            kind: 'Question',
+            title: question['question'] as String,
+            notes: null,
+            sourceIds: ids(question),
+          ),
+      ],
+    );
+  }
+}

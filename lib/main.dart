@@ -5,11 +5,23 @@ import 'package:flutter/material.dart';
 import 'backend.dart';
 import 'game.dart';
 import 'living_map.dart';
+import 'pilot_app.dart';
+import 'pilot_backend.dart';
 import 'playtest_forms.dart';
 import 'playtest_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (const String.fromEnvironment('NGOBROL_MODE') == 'pilot') {
+    PilotBackend? pilot;
+    try {
+      pilot = await SupabasePilotBackend.connect();
+    } catch (_) {
+      // Keep a configuration failure visible in pilot mode.
+    }
+    runApp(PilotApp(backend: pilot));
+    return;
+  }
   DemoBackend? backend;
   String? error;
   try {

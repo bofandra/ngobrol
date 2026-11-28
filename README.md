@@ -39,6 +39,8 @@ unset NGOBROL_ANDROID_STORE_PASSWORD
 
 The upload bundle is `build/app/outputs/bundle/release/app-release.aab`. See the [handover](docs/HANDOVER.md) for the release verification. Upload the signed bundle to the **Internal testing** track in Play Console.
 
+For an invite-only pilot bundle, add `--build-number=2 --dart-define=NGOBROL_MODE=pilot --dart-define-from-file=.env.ngobrol.local.json` to the bundle command. Save the pilot artifact under a distinct name before rebuilding either mode.
+
 ## Optional Supabase sandbox
 
 Use a dedicated development project with anonymous sign-ins enabled. Apply `supabase/demo_schema.sql` to that project. Shared sandbox posts are visible to authenticated sandbox players.
@@ -51,7 +53,28 @@ flutter run -d chrome \
 
 Supply a publishable client key. The three built-in topics can share posts, and **Refresh shared posts** retrieves recent posts from other players. If sharing fails, the contribution is marked as kept on this device for the session. Topics you create, map votes, proposals, and XP are session data. See the [demo scope](docs/demo-scope.md) and [handover](docs/HANDOVER.md) for the current status of live sandbox verification.
 
-For the invite-only backend, see the [local Supabase pilot guide](supabase/README.md). It covers topic membership, persistent posts and AI drafts awaiting review.
+## Run the invite-only pilot
+
+Create a local, Git-ignored `.env.ngobrol.local.json` with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Ask the operator for an invited email and password and membership in a test topic. Use synthetic discussion text during this pilot stage.
+
+```sh
+flutter run -d chrome \
+  --dart-define=NGOBROL_MODE=pilot \
+  --dart-define-from-file=.env.ngobrol.local.json
+```
+
+Open a topic, send a contribution, and select up to six posts for **Request AI draft**. Under **AI drafts**, expand a source to read the original post. Use the refresh controls to see other members' latest posts and drafts. If a request times out, retry with the same contribution or sources while the topic screen is open.
+
+For a local release preview, build with the same defines and serve the result on loopback.
+
+```sh
+flutter build web --no-web-resources-cdn --no-pub \
+  --dart-define=NGOBROL_MODE=pilot \
+  --dart-define-from-file=.env.ngobrol.local.json --output=build/pilot-web
+python3 -m http.server 8080 --bind 127.0.0.1 --directory build/pilot-web
+```
+
+See the [Supabase pilot guide](supabase/README.md) for operator provisioning and backend verification.
 
 ## Verify
 

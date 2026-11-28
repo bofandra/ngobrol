@@ -1,6 +1,6 @@
 # Ngobrol project handover
 
-Updated 2026-11-28. Work continues on `feat/flutter-demo` in [draft PR #1](https://github.com/bofandra/ngobrol/pull/1).
+Updated 2026-11-29. Work continues on `feat/flutter-demo` in [draft PR #1](https://github.com/bofandra/ngobrol/pull/1).
 
 ## Start here
 
@@ -86,4 +86,12 @@ The Android host for `com.bofandra.ngobrol` is part of `feat/flutter-demo` and d
 - Reused an existing Hugging Face token at the owner's request. It can read the private Ngobrol Space and has no repository write permission. Its read scope includes other account resources. Stored the token in the project's encrypted `NGOBROL_HF_READ_TOKEN` secret and enabled `NGOBROL_ENABLE_PILOT_AI`.
 - Two genuine hosted Auth logins passed. Both accounts could see the shared post, access across the private topic boundary was denied, and concurrent post retries returned a single ID. The hosted function denied a request without a session and rejected a cross-topic source.
 - The managed function called the real Space with synthetic Indonesian posts and stored a `pending_review` draft with two factors, one signed link, one question, and the original post IDs. Concurrent inference requests returned the same draft ID. A conflicting replay, cooldown bypass, private draft read, and direct client update were denied. The two synthetic accounts and two test topics were removed after verification.
-- Next is Flutter sign-in and invite-only topic navigation. Keep the hosted workflow limited to synthetic data until the privacy, moderation and retention gates are satisfied. Human draft review, map publishing and XP remain open.
+- Keep the hosted workflow limited to synthetic data until the privacy, moderation and retention gates are satisfied. Human draft review, map publishing and XP remain open.
+
+## Flutter invite-only pilot
+
+- The [pilot build mode](../README.md#run-the-invite-only-pilot) supports invited email/password sign-in, topic lists under RLS, persistent posts, selected-source AI requests, draft status and original source posts. It uses separate Auth session storage from the optional anonymous sandbox. The operator still provisions access, and participants refresh to see other users' changes.
+- Flutter 3.35.2 and Dart 3.9.0 locked resolution, analysis, 10 tests, and the offline and pilot no-CDN web builds passed. Both builds retain the existing Cupertino font warning. The local Web preview rendered the invited sign-in form and validated an empty submission.
+- The Flutter repository passed a two-account integration smoke test with local Supabase Auth and PostgREST, the Deno edge handler and a deterministic AI fixture. It verified private-topic isolation, post retry deduplication, durable shared posts, draft replay, source visibility and sign-out. Hosted inference against the real Space was verified separately in the preceding milestone.
+- Built `build/pilot-android/ngobrol-pilot-0.1.0-2.aab` for Android target API 36. Bundletool verified package `com.bofandra.ngobrol`, version code `2`, and the release Internet permission. The AAB signature uses the existing upload certificate. The AAB-generated APK installed on an API 36 emulator with 16 KB pages and rendered the invited sign-in screen. Play Console upload and track installation remain unverified. The pilot bundle SHA-256 is `883906997e061df760406983f66eeee36de1fd643e012478ff03c7ae166072ae`.
+- Next is a human review workflow that can accept or reject draft changes and publish an auditable graph version. Server-side XP, moderation, retention and broader pilot readiness are later gates.

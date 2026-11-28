@@ -14,6 +14,15 @@ class SharedPost {
     this.isMine = false,
   });
 
+  factory SharedPost.fromRow(Map<String, dynamic> row, String? userId) =>
+      SharedPost(
+        id: row['id'] as String,
+        kind: row['kind'] as String,
+        body: row['body'] as String,
+        createdAt: DateTime.parse(row['created_at'] as String),
+        isMine: row['author_id'] == userId,
+      );
+
   final String id;
   final String kind;
   final String body;
@@ -74,11 +83,6 @@ class DemoBackend implements DiscussionBackend {
     return _decode(row);
   }
 
-  SharedPost _decode(Map<String, dynamic> row) => SharedPost(
-    id: row['id'] as String,
-    kind: row['kind'] as String,
-    body: row['body'] as String,
-    createdAt: DateTime.parse(row['created_at'] as String),
-    isMine: row['author_id'] == client.auth.currentUser?.id,
-  );
+  SharedPost _decode(Map<String, dynamic> row) =>
+      SharedPost.fromRow(row, client.auth.currentUser?.id);
 }
