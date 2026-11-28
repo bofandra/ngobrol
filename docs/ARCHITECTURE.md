@@ -1,7 +1,7 @@
 # Architecture
 
 ## Stack decision
-Flutter mobile/web with Supabase Auth, PostgreSQL, Realtime and Edge Functions. A private Hugging Face Space hosts development inference. The invite-only schema and draft function are deployed to the Ngobrol Supabase project. Hosted AI activation, Flutter pilot access and production AI capacity are still open.
+Flutter mobile/web with Supabase Auth, PostgreSQL, Realtime and Edge Functions. The invite-only schema and draft function are deployed to the Ngobrol Supabase project. The function calls a private Hugging Face Space and passed a hosted smoke test using synthetic data. Flutter pilot access and production AI capacity are still open.
 
 ## Current web playtest
 
@@ -39,7 +39,7 @@ All references must enforce same topic and visibility; private topics membership
 ## AI pipeline
 New post → authorized context selection and job queue → model structured JSON proposal → deterministic schema/domain validation → draft overlay + sources → human review → atomic version publish → events/notifications/XP.
 
-The [development Space](../ai/space/README.md) implements generation and source-ID validation. The local Edge Function authorizes context under the caller's RLS, revalidates the result, and persists a draft for review. This first implementation runs the inference in the request and gates duplicate generation and retries in PostgreSQL. Free ZeroGPU has shared capacity and daily quotas. Verify latency, quality, fallback and capacity before using it with players.
+The [development Space](../ai/space/README.md) implements generation and source-ID validation. The Edge Function authorizes context under the caller's RLS, revalidates the result, and persists a draft for review. This first implementation runs the inference in the request and gates duplicate generation and retries in PostgreSQL. Free ZeroGPU has shared capacity and daily quotas. Verify latency, quality, fallback and capacity before using it with players.
 
 Draft operation fields: operation, target ID or new factor definition, endpoints, polarity (+/-), optional delay, rationale, context, source post IDs, uncertainty, duplicate candidates. Reject dangling edges, cross-topic IDs, invented source IDs, malformed operations and self-links by default; identify cycles algorithmically. Do not infer causation from correlation alone. Model cannot execute tools or mutate DB based on post text. Token budget, retries and idempotency; manual proposal when unavailable. Separate quoted sources, observations, interpretations, assumptions and causal hypotheses. Show dissent and evidence quality.
 
