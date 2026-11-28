@@ -1,6 +1,6 @@
 # Ngobrol — instructions for coding agents
 
-Ngobrol is a cooperative multiplayer Systems Thinking game. Read [docs/HANDOVER.md](docs/HANDOVER.md) first, then the relevant design documents. The repository is the persistent project context; no prior chat or Google Drive access is required.
+Ngobrol is a cooperative multiplayer Systems Thinking game. Read [docs/CODEX_START.md](docs/CODEX_START.md) and [docs/HANDOVER.md](docs/HANDOVER.md) first, then the relevant design documents. The repository is the persistent project context; no prior chat or Google Drive access is required.
 
 ## Non-negotiable product principles
 - Conversation first, map second. Players learn systems thinking by playing, not by completing an academic course.
@@ -34,3 +34,6 @@ Ngobrol is a cooperative multiplayer Systems Thinking game. Read [docs/HANDOVER.
 - [HANDOVER](docs/HANDOVER.md): current state and next task.
 - [WEB_PLAYTEST](docs/WEB_PLAYTEST.md): browser walkthrough and visual comparison.
 - [demo-scope](docs/demo-scope.md): prototype behavior and limits.
+
+- [CODEX_START](docs/CODEX_START.md): portable continuation prompt and checkpoint.
+- [NEXT_SLICE_GRAPH_REVIEW](docs/NEXT_SLICE_GRAPH_REVIEW.md): proposed review/publish implementation and acceptance tests.
