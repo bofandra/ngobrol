@@ -51,6 +51,8 @@ flutter run -d chrome \
 
 Supply a publishable client key. The three built-in topics can share posts, and **Refresh shared posts** retrieves recent posts from other players. If sharing fails, the contribution is marked as kept on this device for the session. Topics you create, map votes, proposals, and XP are session data. See the [demo scope](docs/demo-scope.md) and [handover](docs/HANDOVER.md) for the current status of live sandbox verification.
 
+For the invite-only backend, see the [local Supabase pilot guide](supabase/README.md). It covers topic membership, persistent posts and AI drafts awaiting review.
+
 ## Verify
 
 ```sh

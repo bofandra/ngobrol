@@ -1,7 +1,7 @@
 # Architecture
 
 ## Stack decision
-Flutter mobile/web with Supabase Auth, PostgreSQL, Realtime and Edge Functions. A private Hugging Face Space hosts development inference. The Ngobrol Supabase project's Auth API is reachable. The invite-only schema, Edge Function and production AI capacity are still open.
+Flutter mobile/web with Supabase Auth, PostgreSQL, Realtime and Edge Functions. A private Hugging Face Space hosts development inference. The Ngobrol Supabase project's Auth API is reachable. The invite-only schema and draft function are implemented for local development. The hosted pilot and production AI capacity are still open.
 
 ## Current web playtest
 
@@ -13,6 +13,8 @@ The web release bundles its app assets and Flutter CanvasKit resources. Branch C
 
 ## Target boundaries
 Flutter feature modules (discover, topic, talk, map, proposals/review, evidence, rewards, profile/moderation) → repository interfaces (local demo / Supabase) → Supabase Auth + PostgreSQL/RLS. Realtime authorized event stream; Edge Functions for orchestration, rate limits, AI provider calls and queue. Database transactions/RPC for authoritative version and XP operations. Treat model output and player posts as untrusted. Avoid exposing privileged functions or keys.
+
+The first [pilot slice](../supabase/README.md) uses operator-managed memberships. It exposes topic-scoped reads, idempotent post creation and service-only draft reservation. The Flutter playtest still uses its existing demo repository.
 
 ## Proposed persistent model
 | Entity | Key fields / constraints |
@@ -37,7 +39,7 @@ All references must enforce same topic and visibility; private topics membership
 ## AI pipeline
 New post → authorized context selection and job queue → model structured JSON proposal → deterministic schema/domain validation → draft overlay + sources → human review → atomic version publish → events/notifications/XP.
 
-The [development Space](../ai/space/README.md) implements model generation and schema and source-ID validation for synthetic input. The future Edge Function needs to authorize context using the caller's membership, call the private endpoint with a scoped read token and save the result to the review queue. Free ZeroGPU has shared capacity and daily quotas. Verify latency, quality, fallback and capacity before using it with players.
+The [development Space](../ai/space/README.md) implements generation and source-ID validation. The local Edge Function authorizes context under the caller's RLS, revalidates the result, and persists a draft for review. This first implementation runs the inference in the request and gates duplicate generation and retries in PostgreSQL. Free ZeroGPU has shared capacity and daily quotas. Verify latency, quality, fallback and capacity before using it with players.
 
 Draft operation fields: operation, target ID or new factor definition, endpoints, polarity (+/-), optional delay, rationale, context, source post IDs, uncertainty, duplicate candidates. Reject dangling edges, cross-topic IDs, invented source IDs, malformed operations and self-links by default; identify cycles algorithmically. Do not infer causation from correlation alone. Model cannot execute tools or mutate DB based on post text. Token budget, retries and idempotency; manual proposal when unavailable. Separate quoted sources, observations, interpretations, assumptions and causal hypotheses. Show dissent and evidence quality.
 

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "ngobrol",
+  "api": { "auto_expose_new_tables": false },
+  "db": { "major_version": 17, "seed": { "enabled": false } },
+  "auth": {
+    "enable_signup": false,
+    "enable_anonymous_sign_ins": false
+  },
+  "functions": { "pilot-ai-draft": { "verify_jwt": false } }
+}
