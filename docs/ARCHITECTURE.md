@@ -1,7 +1,7 @@
 # Architecture
 
 ## Stack decision
-Flutter mobile/web with Supabase Auth, PostgreSQL, Realtime and Edge Functions. A private Hugging Face Space hosts development inference. The dedicated Supabase project and production AI capacity are still open.
+Flutter mobile/web with Supabase Auth, PostgreSQL, Realtime and Edge Functions. A private Hugging Face Space hosts development inference. The Ngobrol Supabase project's Auth API is reachable. The invite-only schema, Edge Function and production AI capacity are still open.
 
 ## Current web playtest
 
