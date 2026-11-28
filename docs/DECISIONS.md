@@ -21,5 +21,6 @@ Owner-confirmed versus proposed decisions are deliberately separate.
 | D15 | Implemented for P0, 2026-11-28 | Bundle the web renderer and game art and distribute the release files through draft PR CI | lets reviewers run the demo from a local server |
 | D16 | Implemented for P0, 2026-11-28 | Pending proposals and relationship votes have separate controls | keeps causal agreement and changes to the diagram distinct |
 | D17 | Owner confirmed, 2026-11-28 | Android application ID `com.bofandra.ngobrol` with a signed bundle for Internal testing | first Android release of the offline playtest |
+| D18 | Owner confirmed provider, 2026-11-28 | Use Hugging Face Spaces for development AI. The private development Space uses Gradio ZeroGPU and a pinned Qwen model | provides a server-side endpoint for testing proposal generation with synthetic data. Pilot capacity is still open |
 
 Do not treat proposed design numbers or illustrative artwork as final. Append new decisions with date, alternatives, rationale and owner approval where material.

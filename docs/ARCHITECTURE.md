@@ -1,7 +1,7 @@
 # Architecture
 
 ## Stack decision
-Flutter mobile/web; Supabase Auth, PostgreSQL, Realtime, Edge Functions. Earlier design DOCX's React/Node suggestion is superseded. No extra server unless justified. Server-side AI provider undecided. All live infrastructure is unprovisioned at handover.
+Flutter mobile/web with Supabase Auth, PostgreSQL, Realtime and Edge Functions. A private Hugging Face Space hosts development inference. The dedicated Supabase project and production AI capacity are still open.
 
 ## Current web playtest
 
@@ -36,6 +36,9 @@ All references must enforce same topic and visibility; private topics membership
 
 ## AI pipeline
 New post → authorized context selection and job queue → model structured JSON proposal → deterministic schema/domain validation → draft overlay + sources → human review → atomic version publish → events/notifications/XP.
+
+The [development Space](../ai/space/README.md) implements model generation and schema and source-ID validation for synthetic input. The future Edge Function needs to authorize context using the caller's membership, call the private endpoint with a scoped read token and save the result to the review queue. Free ZeroGPU has shared capacity and daily quotas. Verify latency, quality, fallback and capacity before using it with players.
+
 Draft operation fields: operation, target ID or new factor definition, endpoints, polarity (+/-), optional delay, rationale, context, source post IDs, uncertainty, duplicate candidates. Reject dangling edges, cross-topic IDs, invented source IDs, malformed operations and self-links by default; identify cycles algorithmically. Do not infer causation from correlation alone. Model cannot execute tools or mutate DB based on post text. Token budget, retries and idempotency; manual proposal when unavailable. Separate quoted sources, observations, interpretations, assumptions and causal hypotheses. Show dissent and evidence quality.
 
 ## Concurrency/API contracts

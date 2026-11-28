@@ -12,7 +12,7 @@ Product context lives in the [vision](PRODUCT_VISION.md), [game design](GAME_DES
 
 The credential-free release supports illustrated Discover, local topic creation, Talk, a signed causal diagram, per-relationship votes, pending proposals, Insights, and Profile. The session retains created topics, contributions, votes, proposals, and provisional XP until the app restarts. The facilitator provides a deterministic prompt. The shell diagram illustrates hypotheses with no feedback loop.
 
-The optional Supabase code shares posts across the three seeded topics. It displays acknowledged rows immediately, reconciles refreshes by post ID, and keeps failed submissions locally. Local PostgreSQL verified the sandbox SQL with two identities. A dedicated Supabase project is still needed to verify live Auth and API behavior.
+The optional Supabase code shares posts across the three seeded topics. It displays acknowledged rows immediately, reconciles refreshes by post ID, and keeps failed submissions locally. Local PostgreSQL verified the sandbox SQL with two identities. The connected Supabase account only showed an unrelated project. Identify the dedicated Ngobrol project before testing live Auth and API behavior.
 
 ## Milestones
 
@@ -34,7 +34,7 @@ The optional Supabase code shares posts across the three seeded topics. It displ
 - Chrome completed the full offline walkthrough at 360 × 800 and 1280 × 900 with external requests blocked. Search, creation, narrow composition, topic revisit, keyboard vote activation and withdrawal, pending proposals, and XP passed. The final screens and comparison are in the [playtest guide](WEB_PLAYTEST.md).
 - Isolated PostgreSQL 14 verified an authenticated insert with a returned ID, a read and write by a second identity, and rejection of unauthenticated reads and mismatched author IDs. The Auth claim was stubbed. The separate fake-backend tests verify one local award on repeated submission and deduplication of acknowledged rows by ID.
 - The draft PR workflow is configured to package the static release. GitHub blocked the first job before execution because the account is locked for billing. The local build and archive are verified. [GitHub Actions run](https://github.com/bofandra/ngobrol/actions/runs/46093342723)
-- Hosted preview, durable multiplayer, native host verification, and server-side AI are later roadmap milestones.
+- Hosted web preview, durable multiplayer and in-app AI are later roadmap milestones. Android and development AI progress are recorded below.
 
 Review the draft PR and the release screenshots before deciding where to host a preview. Update this handover after each milestone with the change, verification evidence, and the next open item.
 
@@ -53,3 +53,10 @@ The Android host for `com.bofandra.ngobrol` is part of `feat/flutter-demo` and d
 
 - Fast-forwarded `feat/flutter-demo` to include Android commits `76af2dc` and `b217b8e`. Use draft PR #1 to review the web and Android demo before merging to `main`.
 - Rechecked the combined branch on Flutter 3.35.2 and Dart 3.9.0. Locked dependency resolution, analysis, all eight tests, and the no-CDN web build passed. The web build still reports the Cupertino icon tree-shaking warning. Android bundle and emulator results are recorded above.
+
+## Private AI development and release readiness
+
+- Created the [private Ngobrol AI Space](https://huggingface.co/spaces/Bofandra/ngobrol-ai) on Gradio ZeroGPU. Its [`/draft` source](../ai/space/README.md) pins Qwen2.5 1.5B Instruct and validates structured factors, signed links and questions against supplied post IDs. The Space is for synthetic discussions. Flutter still uses the offline simulator.
+- Verified the live Space returned two factors, one signed link and one question for an Indonesian school-traffic fixture. The API returned 404 without a token and rejected an empty discussion. Local validation also rejected unknown source IDs, dangling links and duplicate factor names. This smoke test covers the endpoint and schema. Model quality and load testing remain open.
+- The release remains an offline playtest. Re-ran the four Flutter checks on 3.35.2 and Dart 3.9.0. All eight tests and the no-CDN build passed with the existing Cupertino icon warning. The signed Android bundle still matches its recorded SHA-256. Upload and installation through Play Console Internal testing have not been verified. [GitHub Actions](https://github.com/bofandra/ngobrol/actions/runs/46149084324) still reports a billing lock before the build step starts.
+- Next milestone is a dedicated, invite-only Supabase development environment with authorized topic membership and two-user Auth and RLS tests. Then connect the AI through an Edge Function, save attributable drafts for human review, and verify canonical graph versioning and idempotent server-side XP. Moderation, retention and abuse controls gate public data collection.
