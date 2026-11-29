@@ -21,6 +21,23 @@ Future<void> atMobileSize(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'Offline release discloses session storage and shows privacy policy',
+    (tester) async {
+      await tester.pumpWidget(const NgobrolApp(offlineRelease: true));
+      expect(find.textContaining('Progress resets'), findsOneWidget);
+      await tester.tap(find.text('Profile'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Privacy policy'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ngobrol privacy policy'), findsOneWidget);
+      expect(
+        find.textContaining('Session data stays in the app'),
+        findsOneWidget,
+      );
+    },
+  );
+
   test('Vote switches and withdraws without changing the base counts', () {
     final link = Link('A', 'B', true, up: 3, down: 1);
     expect((link.upCount, link.downCount), (3, 1));

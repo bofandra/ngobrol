@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'backend.dart';
 import 'game.dart';
@@ -12,7 +13,12 @@ import 'playtest_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (const String.fromEnvironment('NGOBROL_MODE') == 'pilot') {
+  const mode = String.fromEnvironment('NGOBROL_MODE');
+  if (mode == 'offline') {
+    runApp(const NgobrolApp(offlineRelease: true));
+    return;
+  }
+  if (mode == 'pilot') {
     PilotBackend? pilot;
     try {
       pilot = await SupabasePilotBackend.connect();
@@ -33,25 +39,40 @@ Future<void> main() async {
 }
 
 class NgobrolApp extends StatelessWidget {
-  const NgobrolApp({super.key, this.backend, this.connectionError});
+  const NgobrolApp({
+    super.key,
+    this.backend,
+    this.connectionError,
+    this.offlineRelease = false,
+  });
 
   final DiscussionBackend? backend;
   final String? connectionError;
+  final bool offlineRelease;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'ngobrol.',
     theme: playtestTheme(),
-    home: _GameHome(backend: backend, connectionError: connectionError),
+    home: _GameHome(
+      backend: backend,
+      connectionError: connectionError,
+      offlineRelease: offlineRelease,
+    ),
   );
 }
 
 class _GameHome extends StatefulWidget {
-  const _GameHome({this.backend, this.connectionError});
+  const _GameHome({
+    this.backend,
+    this.connectionError,
+    required this.offlineRelease,
+  });
 
   final DiscussionBackend? backend;
   final String? connectionError;
+  final bool offlineRelease;
 
   @override
   State<_GameHome> createState() => _GameHomeState();
@@ -148,6 +169,14 @@ class _GameHomeState extends State<_GameHome> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             children: [
               _ProgressCard(session: _session),
+              if (widget.offlineRelease)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Offline playtest · Progress resets when the app restarts.',
+                    style: TextStyle(color: textMuted),
+                  ),
+                ),
               if (widget.connectionError != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
@@ -213,6 +242,18 @@ class _GameHomeState extends State<_GameHome> {
     padding: const EdgeInsets.all(16),
     children: [
       _ProgressCard(session: _session),
+      if (widget.offlineRelease)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (context) => const _OfflinePrivacyDialog(),
+            ),
+            icon: const Icon(Icons.privacy_tip_outlined),
+            label: const Text('Privacy policy'),
+          ),
+        ),
       const SizedBox(height: 20),
       Text(
         'Contribution history',
@@ -231,6 +272,36 @@ class _GameHomeState extends State<_GameHome> {
           padding: const EdgeInsets.only(bottom: 8),
           child: GamePanel(child: Text(entry)),
         ),
+    ],
+  );
+}
+
+class _OfflinePrivacyDialog extends StatelessWidget {
+  const _OfflinePrivacyDialog();
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Ngobrol privacy policy'),
+    scrollable: true,
+    content: FutureBuilder<String>(
+      future: rootBundle.loadString('assets/privacy/ngobrol-offline.txt'),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Text('The privacy policy could not be opened.');
+        }
+        if (!snapshot.hasData) {
+          return const CircularProgressIndicator(
+            semanticsLabel: 'Loading privacy policy',
+          );
+        }
+        return SelectableText(snapshot.requireData);
+      },
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Close'),
+      ),
     ],
   );
 }

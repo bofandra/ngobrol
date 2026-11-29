@@ -41,6 +41,17 @@ The upload bundle is `build/app/outputs/bundle/release/app-release.aab`. See the
 
 For an invite-only pilot bundle, add `--build-number=2 --dart-define=NGOBROL_MODE=pilot --dart-define-from-file=.env.ngobrol.local.json` to the bundle command. Save the pilot artifact under a distinct name before rebuilding either mode.
 
+## Build the offline Google Play candidate
+
+Use the same Android upload signing settings and set both offline switches. The Dart app starts without account or backend initialization. The Android release manifest removes internet permission.
+
+```sh
+NGOBROL_ANDROID_OFFLINE=true flutter build appbundle --release --no-pub \
+  --dart-define=NGOBROL_MODE=offline --build-name=0.1.0 --build-number=3
+```
+
+The **Profile** screen reads the bundled [offline privacy policy](assets/privacy/ngobrol-offline.txt). Google Play also requires the same policy at a publicly accessible URL and an accurate store listing. See the [release handover](docs/HANDOVER.md#google-play-offline-release-candidate) for verification and Play Console status.
+
 ## Optional Supabase sandbox
 
 Use a dedicated development project with anonymous sign-ins enabled. Apply `supabase/demo_schema.sql` to that project. Shared sandbox posts are visible to authenticated sandbox players.

@@ -1,0 +1,9 @@
+Effective November 29, 2026
+
+This privacy policy covers the Ngobrol offline playtest for Android, published by the Ngobrol developer.
+
+The app runs without an account and does not send personal or device data to the developer or to third parties. It does not include ads, tracking, or analytics. The app uses the topics, contributions, map votes, proposals, and provisional XP you enter to run your current play session.
+
+Session data stays in the app’s memory on your device. The app discards that data when its process ends. The developer has no copy to access or delete.
+
+For privacy questions, contact the Ngobrol developer using the contact details on the Google Play listing or the Ngobrol project’s public issue tracker at https://github.com/bofandra/ngobrol/issues.

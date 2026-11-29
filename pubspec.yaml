@@ -16,6 +16,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/topics/
+    - assets/privacy/ngobrol-offline.txt
     - assets/fonts/OFL-Nunito.txt
     - assets/fonts/OFL-NotoSansSymbols.txt
   fonts:

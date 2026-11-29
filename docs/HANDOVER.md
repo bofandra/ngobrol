@@ -109,3 +109,14 @@ Implemented locally in `5ace8c5` on `feat/flutter-demo`. Draft [PR #1](https://g
 ### Next task
 
 Implement explicit proposals that refer to canonical factor and link IDs and publish an auditable reversal as a new version.
+
+## Google Play offline release candidate
+
+On November 29, 2026, the owner chose to hold the first public Play release for public multiplayer. Play Console confirmed that `com.bofandra.ngobrol` is available. The app creation form was prepared in the browser. App registration and bundle submission remain pending.
+
+- The local candidate uses explicit offline mode, puts the privacy policy in **Profile**, and explains that session progress resets. The Android release manifest strips internet permission. Its store draft describes the local game and its simulated facilitator.
+- Signed bundle `build/public-playtest/ngobrol-google-play-0.1.0-3.aab` is version `0.1.0`, build `3`. Bundletool 1.18.3 checked the package, target API 36, min SDK 24 and 16 KB alignment. The signed artifact uses the existing upload certificate, contains the policy, and has no internet permission. The ARM64 and x86-64 native libraries passed 16 KB ELF checks. SHA-256 is `fd1cb83ff49f85c8fd9836251b1b1acd20d76f99f95b15010399c87c20b47f8e`.
+- Locked Flutter resolution, analysis, all 15 tests, and the no-CDN web build passed with Flutter 3.35.2 and Dart 3.9.0. The API 36 emulator could not start because of local free disk space. Installation and playback of this specific bundle on Android remain unverified.
+- Store listing copy, an icon, a feature graphic, and three captured phone views of the offline Flutter experience are staged locally in `build/public-playtest/store/`.
+- The owner approved a standalone public policy for the offline playtest. Sites reports a successful public deployment. An unauthenticated HTTPS request returned 200 and all five policy paragraphs matched the bundled copy. [Offline privacy policy](https://ngobrol-offline-privacy.loosestoat3.chatgpt.site)
+- Public multiplayer needs moderation, account and topic access controls, and retention and deletion behavior before collecting public data. The Play submission needs a multiplayer-specific privacy policy and Data safety answers based on the actual release. [Google Play User Data policy](https://support.google.com/googleplay/android-developer/answer/10144311)

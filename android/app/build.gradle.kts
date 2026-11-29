@@ -7,6 +7,7 @@ plugins {
 val releaseKeystorePath = providers.environmentVariable("NGOBROL_ANDROID_KEYSTORE")
 val releaseKeystorePassword = providers.environmentVariable("NGOBROL_ANDROID_STORE_PASSWORD")
 val releaseKeystore = releaseKeystorePath.orNull?.takeIf { it.isNotBlank() }?.let { file(it) }
+val offlineRelease = providers.environmentVariable("NGOBROL_ANDROID_OFFLINE").orNull == "true"
 
 val checkReleaseSigning by tasks.registering {
     doLast {
@@ -61,6 +62,10 @@ android {
         release {
             signingConfig = signingConfigs.getByName("release")
         }
+    }
+
+    if (offlineRelease) {
+        sourceSets.getByName("release").manifest.srcFile("src/offline/AndroidManifest.xml")
     }
 }
 

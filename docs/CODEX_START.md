@@ -24,6 +24,7 @@ Keep the experience approachable: a question about a hermit crab's home or choos
 - Flutter 3.35.2 and Dart 3.9.0 passed locked dependency resolution, analysis, 14 tests, and offline and pilot no-CDN web builds. Two local Supabase Auth accounts passed the graph review integration tests.
 - The remote run for `01cd38e` passed. The local graph review commits have local verification.
 - No public hosted preview or unrestricted multiplayer launch is established. Preserve separate offline and invite-only modes.
+- The owner is holding the first public Google Play release for public multiplayer. See the [Android candidate and release status](HANDOVER.md#google-play-offline-release-candidate).
 
 ## Next implementation task
 Implement explicit graph revision proposals that refer to canonical factor and link IDs. A steward should be able to review a precise edit or reversal and publish it as a new immutable version with the same expected-base and provenance guarantees. Follow FR13 and the [handover](HANDOVER.md#human-review-and-graph-publication). Use synthetic fixtures locally. Hosted changes need owner approval.
