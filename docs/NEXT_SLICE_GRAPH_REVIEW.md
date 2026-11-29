@@ -1,6 +1,6 @@
 # Next vertical slice — human review and graph publication
 
-Status: proposed implementation brief, not a completed migration or owner-approved final governance policy. Traceability: FR11–FR13, FR18 and FR09/FR17 security gates. Primary task after the invite-only Flutter pilot.
+Implemented and verified locally for the invite-only pilot. The [handover](HANDOVER.md#human-review-and-graph-publication) records the implemented scope and test evidence. This brief covers FR11–FR13, FR18, and the FR09/FR17 security gates. Final governance is open.
 
 ## Outcome
 An invited player can inspect a pending AI draft and its original source posts; an authorized reviewer can accept or reject an explicit set of changes; an accepted proposal publishes one auditable graph version. Other members can refresh and see that version. No AI or vote publishes a graph by itself.

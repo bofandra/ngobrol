@@ -16,6 +16,10 @@ Flutter feature modules (discover, topic, talk, map, proposals/review, evidence,
 
 The first [pilot slice](../supabase/README.md) uses operator-managed memberships. It exposes topic-scoped reads, idempotent post creation and service-only draft reservation. The Flutter pilot uses the caller's Auth session, fetches invited topics under RLS, and loads draft citations from their topic. Web and Android use the same repository. The offline playtest uses its in-memory session and optional demo repository.
 
+The local graph review migration adds a steward role to topic memberships, a separate review record, and immutable JSON snapshots. A snapshot carries its parent version and review. Each factor and signed link carries a stable ID, its originating draft ID, and the source post IDs. The draft retains the original model metadata and selected posts. The latest committed version is the current graph. The room reads the version and review decisions in one SQL statement under RLS.
+
+The authenticated review RPC calls a transaction in the private schema. It checks steward membership, serializes reviews on the topic row, and verifies the expected base version. Matching request replays return the original review. A publish validates the stored draft and its same-topic sources before writing the review and snapshot in one transaction. Flutter renders the draft and accepted map in separate room areas and can load historical versions. See the [pilot API and grants](../supabase/README.md#review-a-draft-and-publish-a-map).
+
 ## Proposed persistent model
 | Entity | Key fields / constraints |
 |---|---|

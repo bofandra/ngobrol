@@ -1,6 +1,6 @@
 # Codex continuation — start here
 
-Snapshot: 2026-11-29; source checkpoint `183fe8d697652fae1378afaad18a9a686236ee82` on `feat/flutter-demo`, draft [PR #1](https://github.com/bofandra/ngobrol/pull/1). Check the actual branch head and latest handover before editing. This brief supplements, not replaces, the living documentation.
+Snapshot for 2026-11-29. The local source checkpoint is `5ace8c5` on `feat/flutter-demo`. The branch continues [draft PR #1](https://github.com/bofandra/ngobrol/pull/1). Check the actual branch head and latest handover before editing.
 
 ## Read in order
 1. [AGENTS.md](../AGENTS.md) — operating rules and non-negotiable product principles.
@@ -20,15 +20,16 @@ Keep the experience approachable: a question about a hermit crab's home or choos
 - Offline Flutter playtest verified on web and Android; signed AAB prepared, Play Console installation not verified.
 - Hosted invite-only Supabase pilot and private Hugging Face AI Space have been smoke-tested using synthetic data. The deployed function produces pending drafts with source post IDs, not canonical maps.
 - Flutter pilot can sign in, read invited topics, send durable posts, select sources and request/view AI drafts. Refresh is manual.
-- Latest recorded checks: Flutter 3.35.2/Dart 3.9.0, locked dependency resolution, analyze, ten tests, offline and pilot no-CDN web builds passed. No tests were rerun for this documentation-only checkpoint.
-- GitHub Actions was blocked by account billing; check current state rather than assuming it is resolved.
+- Local graph review adds steward decisions, immutable map versions, source provenance, and history in Living Map. The hosted pilot is still on its earlier migration.
+- Flutter 3.35.2 and Dart 3.9.0 passed locked dependency resolution, analysis, 14 tests, and offline and pilot no-CDN web builds. Two local Supabase Auth accounts passed the graph review integration tests.
+- The remote run for `01cd38e` passed. The local graph review commits have local verification.
 - No public hosted preview or unrestricted multiplayer launch is established. Preserve separate offline and invite-only modes.
 
 ## Next implementation task
-Implement human review and atomic graph version publication (FR13), as detailed in [NEXT_SLICE_GRAPH_REVIEW.md](NEXT_SLICE_GRAPH_REVIEW.md). First inspect current migration, policy tests, AI draft shape, Flutter pilot screens and backend. Reconcile proposed names with actual schema rather than creating duplicate concepts. Work locally with synthetic fixtures; no hosted changes without explicit owner approval.
+Implement explicit graph revision proposals that refer to canonical factor and link IDs. A steward should be able to review a precise edit or reversal and publish it as a new immutable version with the same expected-base and provenance guarantees. Follow FR13 and the [handover](HANDOVER.md#human-review-and-graph-publication). Use synthetic fixtures locally. Hosted changes need owner approval.
 
 ## Copy-paste task for Codex
-> Read AGENTS.md, docs/CODEX_START.md and docs/HANDOVER.md. Inspect the latest feat/flutter-demo branch and draft PR #1. Continue the next unfinished vertical slice; at this snapshot that is human review of pending AI drafts and atomic graph-version publishing. Use docs/NEXT_SLICE_GRAPH_REVIEW.md and the PRD as acceptance guidance. Preserve offline playtest behavior, invite isolation, and source provenance. Run relevant local backend and Flutter tests, report exact results, update the handover and decision log, and leave the branch unmerged. Do not deploy or expose secrets. If the branch has advanced, use the actual latest state instead of repeating completed work.
+> Read AGENTS.md, docs/CODEX_START.md and docs/HANDOVER.md. Inspect the latest feat/flutter-demo branch and draft PR #1. Continue the next unfinished vertical slice, which is explicit map revision and reversal at this checkpoint. Use the PRD and handover as acceptance guidance. Preserve offline playtest behavior, invite isolation, and source provenance. Run the local backend and Flutter checks, report exact results, update the handover and decision log, and leave the branch unmerged. Do not deploy or expose secrets. Reconcile the next step with any newer commits.
 
 ## Session completion convention
 Record commit/PR, changed files, user-visible behavior, tests and evidence, known limitations, schema changes, deployment status, and the single next task in HANDOVER.md. Keep implementation decisions in DECISIONS.md and distinguish owner-confirmed decisions from reversible agent proposals. Do not record credentials, private discussion content or personal identifiers.
