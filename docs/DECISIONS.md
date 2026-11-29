@@ -26,4 +26,6 @@ Owner-confirmed versus proposed decisions are deliberately separate.
 | D20 | Implemented, 2026-11-29 | Enable the Flutter pilot with an explicit build mode and project-specific Auth storage | preserves the credential-free playtest and keeps pilot sessions isolated from demo sessions |
 | D21 | Implemented locally, 2026-11-29 | Operator-granted stewards review whole AI drafts. Accept appends an immutable graph snapshot. Reject and request revision record a reason. A label collision requires revision. | Current drafts use label-based endpoints. Draft IDs and item positions give stable graph IDs, preserve provenance, and let reviewers make merge decisions explicitly when editing is available. The topic lock and expected version protect concurrent reviews. Pilot governance remains open. |
 
+| D22 | Design proposal, 2026-11-29 | Human graph revisions have a separate proposal/review origin; reversal publishes an older snapshot as a new version, never overwrites history. | Avoid fabricated AI attribution; preserve canonical IDs, source lineage, expected-base checks and shared topic serialization. Preview foundation committed; backend and UI not yet implemented. |
+
 Do not treat proposed design numbers or illustrative artwork as final. Append new decisions with date, alternatives, rationale and owner approval where material.
