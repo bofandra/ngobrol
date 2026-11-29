@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'backend.dart';
 import 'game.dart' show contributionKinds, contributionLimit;
 import 'pilot_backend.dart';
+import 'pilot_graph.dart';
+import 'pilot_review.dart';
 import 'playtest_theme.dart';
 
 class PilotApp extends StatelessWidget {
@@ -16,7 +18,10 @@ class PilotApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Ngobrol Pilot',
-      theme: playtestTheme(),
+      theme: playtestTheme().copyWith(
+        visualDensity: VisualDensity.standard,
+        materialTapTargetSize: MaterialTapTargetSize.padded,
+      ),
       home: pilot == null
           ? const Scaffold(
               body: Center(
@@ -285,6 +290,8 @@ class _Room extends StatefulWidget {
   State<_Room> createState() => _RoomState();
 }
 
+enum _RoomArea { talk, review, map }
+
 class _RoomState extends State<_Room> {
   final _composer = TextEditingController();
   final _selected = <String>{};
@@ -294,7 +301,10 @@ class _RoomState extends State<_Room> {
   String _kind = contributionKinds.first;
   String? _notice;
   bool _busy = false;
-  bool _showDrafts = false;
+  _RoomArea _area = _RoomArea.talk;
+  PilotReviewRequest? _reviewRetry;
+  bool _reviewNeedsRefresh = false;
+  PilotMapVersion? _history;
 
   String get _id => widget.topic.id;
 
@@ -324,6 +334,9 @@ class _RoomState extends State<_Room> {
         if (error is PilotException && error.accessLost) {
           _discussion = null;
           _selected.clear();
+          _reviewRetry = null;
+          _reviewNeedsRefresh = false;
+          _history = null;
         }
         _notice = error is PilotException ? error.message : failure;
       });
@@ -339,6 +352,15 @@ class _RoomState extends State<_Room> {
     setState(() {
       _discussion = snapshot;
       _selected.retainAll(postIds);
+      _reviewNeedsRefresh = false;
+      if (snapshot.review?.reviews.containsKey(_reviewRetry?.draftId) ??
+          false) {
+        _reviewRetry = null;
+      }
+      if (snapshot.review == null ||
+          _history?.graph.version == snapshot.review?.version) {
+        _history = null;
+      }
     });
   }
 
@@ -368,6 +390,7 @@ class _RoomState extends State<_Room> {
             posted,
           ],
           drafts: snapshot.drafts,
+          review: snapshot.review,
           sources: {...snapshot.sources, posted.id: posted},
         );
         _pendingPost = null;
@@ -416,7 +439,7 @@ class _RoomState extends State<_Room> {
     setState(() {
       if (_pendingDraft?.id == request.id) _pendingDraft = null;
       _selected.clear();
-      _showDrafts = true;
+      _area = _RoomArea.review;
       if (status == PilotDraftStatus.failed) {
         _notice =
             'AI could not finish this draft. You can try again after the cooldown.';
@@ -425,6 +448,98 @@ class _RoomState extends State<_Room> {
     await _load();
   }, 'Could not confirm the draft. Retry or refresh the topic.');
 
+  Future<void> _confirmReview(
+    PilotDraft draft,
+    PilotReviewDecision decision,
+    int version,
+  ) async {
+    final rationale = await showDialog<String>(
+      context: context,
+      builder: (_) => PilotReviewDialog(decision: decision, version: version),
+    );
+    if (!mounted || rationale == null) return;
+    await _submitReview((
+      id: pilotRequestId(),
+      draftId: draft.id,
+      baseVersion: version,
+      decision: decision,
+      rationale: rationale,
+    ));
+  }
+
+  Future<void> _submitReview(PilotReviewRequest request) => _run(() async {
+    try {
+      await widget.backend.reviewDraft(_id, request);
+    } on PilotException catch (error) {
+      if (mounted) {
+        setState(() {
+          _reviewRetry = null;
+          _reviewNeedsRefresh = error.refreshReview;
+        });
+      }
+      rethrow;
+    } catch (_) {
+      if (mounted) setState(() => _reviewRetry = request);
+      rethrow;
+    }
+    if (!mounted) return;
+    setState(() {
+      _reviewRetry = null;
+      _reviewNeedsRefresh = true;
+    });
+    try {
+      await _load();
+    } on PilotException {
+      rethrow;
+    } catch (_) {
+      throw const PilotException(
+        'Review saved. Refresh to see the updated map.',
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _notice = switch (request.decision) {
+        PilotReviewDecision.accept =>
+          'Published map version ${request.baseVersion + 1}.',
+        PilotReviewDecision.reject => 'Draft rejected. Review saved.',
+        PilotReviewDecision.requestRevision =>
+          'Revision requested. Review saved.',
+      };
+    });
+  }, 'Could not confirm the review. Retry the same review or refresh.');
+
+  Future<void> _openVersion(int version) => _run(() async {
+    final history = version == _discussion?.review?.version
+        ? null
+        : await widget.backend.graphVersion(_id, version);
+    if (mounted) setState(() => _history = history);
+  }, 'Could not load this map version.');
+
+  Widget _livingMap(PilotDiscussion snapshot) {
+    final state = snapshot.review;
+    final graph = _history?.graph ?? state?.graph;
+    if (state == null || graph == null) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          GamePanel(
+            child: Text(
+              state == null
+                  ? 'Living Map is unavailable on this pilot backend.'
+                  : 'No map has been published yet.',
+            ),
+          ),
+        ],
+      );
+    }
+    return PilotLivingMap(
+      graph: graph,
+      currentVersion: state.version,
+      sources: _history?.sources ?? snapshot.sources,
+      onVersion: _busy ? null : _openVersion,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -432,7 +547,7 @@ class _RoomState extends State<_Room> {
       title: Text(widget.topic.title, overflow: TextOverflow.ellipsis),
       actions: [
         IconButton(
-          tooltip: 'Refresh discussion',
+          tooltip: 'Refresh topic',
           onPressed: _busy ? null : _refresh,
           icon: const Icon(Icons.refresh),
         ),
@@ -454,21 +569,46 @@ class _RoomState extends State<_Room> {
             if (_discussion case final snapshot?) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: false, label: Text('Talk')),
-                    ButtonSegment(value: true, label: Text('AI drafts')),
-                  ],
-                  selected: {_showDrafts},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (value) {
-                    FocusManager.instance.primaryFocus?.unfocus();
-                    setState(() => _showDrafts = value.single);
-                  },
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<_RoomArea>(
+                    segments: const [
+                      ButtonSegment(value: _RoomArea.talk, label: Text('Talk')),
+                      ButtonSegment(
+                        value: _RoomArea.review,
+                        label: Text('Review'),
+                      ),
+                      ButtonSegment(
+                        value: _RoomArea.map,
+                        label: Text('Living Map'),
+                      ),
+                    ],
+                    selected: {_area},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (value) {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      setState(() => _area = value.single);
+                    },
+                  ),
                 ),
               ),
+              if (_area == _RoomArea.review)
+                if (_reviewRetry case final request?)
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _submitReview(request),
+                    child: const Text('Retry same review'),
+                  ),
+              if (_area == _RoomArea.review && _reviewNeedsRefresh)
+                OutlinedButton(
+                  onPressed: _busy ? null : _refresh,
+                  child: const Text('Refresh & review'),
+                ),
               Expanded(
-                child: _showDrafts ? _drafts(snapshot) : _talk(snapshot),
+                child: switch (_area) {
+                  _RoomArea.talk => _talk(snapshot),
+                  _RoomArea.review => _drafts(snapshot),
+                  _RoomArea.map => _livingMap(snapshot),
+                },
               ),
             ] else if (!_busy)
               OutlinedButton(
@@ -546,7 +686,7 @@ class _RoomState extends State<_Room> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _PostText(post),
+                PilotPostText(post),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Use in AI draft'),
@@ -572,24 +712,35 @@ class _RoomState extends State<_Room> {
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: GamePanel(
+            key: PageStorageKey('draft-${draft.id}'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  draft.status.label,
-                  style: const TextStyle(
-                    color: gold,
-                    fontWeight: FontWeight.w800,
+                if (snapshot.review?.reviews[draft.id] case final review?)
+                  PilotReviewDetails(review)
+                else
+                  Text(
+                    draft.status.label,
+                    style: const TextStyle(
+                      color: gold,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                ),
                 if (draft.status == PilotDraftStatus.generating && draft.isMine)
                   TextButton(
                     onPressed: _busy ? null : () => _sendDraft(draft.request),
                     child: const Text('Check draft'),
                   ),
-                if (draft.status == PilotDraftStatus.pendingReview &&
-                    draft.items.isEmpty)
-                  const Text('This draft contains no suggested changes.'),
+                if (draft.status == PilotDraftStatus.pendingReview) ...[
+                  if (draft.model case final model?)
+                    Text(
+                      'AI · $model · Prompt ${draft.promptVersion}',
+                      style: const TextStyle(color: textMuted),
+                    ),
+                  if (snapshot.review case final state?)
+                    if (!state.reviews.containsKey(draft.id))
+                      _draftPreview(draft, state),
+                ],
                 for (final item in draft.items)
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
@@ -602,48 +753,80 @@ class _RoomState extends State<_Room> {
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                         if (item.notes case final notes?) Text(notes),
-                        for (final id in item.sourceIds)
-                          ExpansionTile(
-                            tilePadding: EdgeInsets.zero,
-                            expandedAlignment: Alignment.centerLeft,
-                            title: Text(
-                              'Source ${draft.request.sources.indexOf(id) + 1}',
-                            ),
-                            children: [
-                              if (snapshot.sources[id] case final post?)
-                                _PostText(post)
-                              else
-                                const Text('This post is no longer available.'),
-                            ],
+                        if (item.sourceIds.isNotEmpty)
+                          Text(
+                            'Cites post${item.sourceIds.length == 1 ? '' : 's'} '
+                            '${item.sourceIds.map((id) => draft.request.sources.indexOf(id) + 1).join(', ')}',
+                            style: const TextStyle(color: textMuted),
                           ),
                       ],
                     ),
                   ),
+                for (final (index, id) in draft.request.sources.indexed)
+                  PilotSource(
+                    id: id,
+                    post: snapshot.sources[id],
+                    index: index + 1,
+                  ),
+                if (draft.modelRevision case final revision?)
+                  ExpansionTile(
+                    key: const PageStorageKey('draft-provenance'),
+                    tilePadding: EdgeInsets.zero,
+                    title: const Text('Draft provenance'),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Draft ID ${draft.id}'),
+                      Text('Model revision $revision'),
+                    ],
+                  ),
+                if (snapshot.review case final state?)
+                  if (state.isSteward &&
+                      !state.reviews.containsKey(draft.id) &&
+                      draft.status == PilotDraftStatus.pendingReview)
+                    _reviewActions(draft, state),
               ],
             ),
           ),
         ),
     ],
   );
-}
 
-class _PostText extends StatelessWidget {
-  const _PostText(this.post);
-
-  final SharedPost post;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        '${post.kind} · ${post.isMine ? 'You' : 'Pilot member'}',
-        style: const TextStyle(color: textMuted, fontWeight: FontWeight.w700),
+  Widget _draftPreview(PilotDraft draft, PilotReviewState state) {
+    final factors = draft.items.where((item) => item.kind == 'Factor').length;
+    final links = draft.items
+        .where((item) => item.kind != 'Factor' && item.kind != 'Question')
+        .length;
+    final graph = state.graph;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Text(
+        'Base version ${state.version} · Factors ${graph?.factors.length ?? 0} · '
+        'Relationships ${graph?.links.length ?? 0}\n'
+        'Proposed additions · Factors $factors · Relationships $links',
+        style: const TextStyle(color: sky, fontWeight: FontWeight.w700),
       ),
-      const SizedBox(height: 4),
-      Text(post.body),
-    ],
-  );
+    );
+  }
+
+  Widget _reviewActions(PilotDraft draft, PilotReviewState state) {
+    final enabled = !_busy && !_reviewNeedsRefresh && _reviewRetry == null;
+    final canPublish = draft.items.any((item) => item.kind == 'Factor');
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        for (final decision in PilotReviewDecision.values)
+          OutlinedButton(
+            onPressed:
+                enabled &&
+                    (decision != PilotReviewDecision.accept || canPublish)
+                ? () => _confirmReview(draft, decision, state.version)
+                : null,
+            child: Text(decision.action),
+          ),
+      ],
+    );
+  }
 }
 
 class _Notice extends StatelessWidget {

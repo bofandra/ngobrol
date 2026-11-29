@@ -346,6 +346,29 @@ Deno.test("Supabase pilot with two real Auth sessions and persistent drafts", as
       403,
       "Client cannot write AI draft status",
     );
+
+    await expectStatus(
+      await createPilotDraftHandler(null)(draftRequest(a.token)),
+      503,
+      "AI generation can be disabled while review remains available",
+    );
+    await verifyGraphReview({
+      a: a.request,
+      b: b.request,
+      guest,
+      admin,
+      stewardId: a.id,
+      memberId: b.id,
+      shared,
+      otherTopic: topicA,
+      otherDraft: draft.id,
+      foreignSource: aPrivate.id,
+      sharedSource: (await json(
+        await a.request(`/rest/v1/pilot_posts?topic_id=eq.${shared}&select=id`),
+        200,
+        "Read shared source ID",
+      ))[0].id,
+    });
   } finally {
     const cleanup = [
       await admin(`/rest/v1/pilot_topics?id=in.(${topicIds})`, {
@@ -364,6 +387,422 @@ Deno.test("Supabase pilot with two real Auth sessions and persistent drafts", as
     }
   }
 });
+
+async function verifyGraphReview({
+  a,
+  b,
+  guest,
+  admin,
+  stewardId,
+  memberId,
+  shared,
+  otherTopic,
+  otherDraft,
+  foreignSource,
+  sharedSource,
+}: {
+  a: ReturnType<typeof client>;
+  b: ReturnType<typeof client>;
+  guest: ReturnType<typeof client>;
+  admin: ReturnType<typeof client>;
+  stewardId: string;
+  memberId: string;
+  shared: string;
+  otherTopic: string;
+  otherDraft: string;
+  foreignSource: string;
+  sharedSource: string;
+}) {
+  const rpc = (body: object): RequestInit => ({
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  const setRole = async (userId: string, role: string) =>
+    await expectStatus(
+      await admin(
+        `/rest/v1/pilot_topic_members?topic_id=eq.${shared}&user_id=eq.${userId}`,
+        {
+          ...rpc({ role }),
+          method: "PATCH",
+        },
+      ),
+      204,
+      "Operator sets review authority",
+    );
+  await setRole(stewardId, "steward");
+
+  function result(prefix: string) {
+    const first = `${prefix} volume`;
+    const second = `${prefix} wait`;
+    return {
+      ...modelFixture,
+      draft: {
+        factors: [
+          {
+            label: first,
+            definition: "Vehicles per hour",
+            source_post_ids: [sharedSource],
+          },
+          {
+            label: second,
+            definition: "Time spent in line",
+            source_post_ids: [sharedSource],
+          },
+        ],
+        links: [{
+          source: first,
+          target: second,
+          polarity: "-",
+          rationale: "Testable causal hypothesis",
+          uncertainty: "Only observed at pickup time",
+          source_post_ids: [sharedSource],
+        }],
+        questions: [],
+      },
+    };
+  }
+  const seed = async (
+    draftResult: ReturnType<typeof result>,
+    sourceIds = [sharedSource],
+  ) => {
+    const id = crypto.randomUUID();
+    await expectStatus(
+      await admin(
+        "/rest/v1/pilot_ai_drafts",
+        rpc({
+          id,
+          topic_id: shared,
+          requested_by: stewardId,
+          request_id: crypto.randomUUID(),
+          status: "pending_review",
+          source_post_ids: sourceIds,
+          result: draftResult,
+        }),
+      ),
+      201,
+      "Seed a ready draft with no active inference",
+    );
+    return id;
+  };
+  const review = (
+    player: ReturnType<typeof client>,
+    draftId: string,
+    base: number,
+    decision = "accept",
+    rationale = "Review based on the cited posts",
+    requestId = crypto.randomUUID(),
+    topic = shared,
+  ) =>
+    player(
+      "/rest/v1/rpc/review_pilot_draft",
+      rpc({
+        p_topic_id: topic,
+        p_draft_id: draftId,
+        p_base_version: base,
+        p_decision: decision,
+        p_rationale: rationale,
+        p_request_id: requestId,
+      }),
+    );
+  const state = (
+    player: ReturnType<typeof client>,
+    topic: string,
+    drafts: string[],
+  ) =>
+    player(
+      "/rest/v1/rpc/read_pilot_graph_review",
+      rpc({
+        p_topic_id: topic,
+        p_draft_ids: drafts,
+      }),
+    );
+
+  const firstDraft = await seed(result("Traffic"));
+  assert.equal(
+    (await json(
+      await b(`/rest/v1/pilot_ai_drafts?id=eq.${firstDraft}`),
+      200,
+      "Member reads original draft",
+    )).at(0).source_post_ids[0],
+    sharedSource,
+  );
+  await expectStatus(
+    await review(b, firstDraft, 0),
+    403,
+    "Member cannot publish",
+  );
+  await expectStatus(
+    await review(guest, firstDraft, 0),
+    401,
+    "Guest cannot publish",
+  );
+  await expectStatus(
+    await review(
+      b,
+      otherDraft,
+      0,
+      "accept",
+      "Private review",
+      crypto.randomUUID(),
+      otherTopic,
+    ),
+    403,
+    "Nonmember cannot publish",
+  );
+  await expectStatus(
+    await review(a, otherDraft, 0),
+    422,
+    "Draft ID must belong to topic",
+  );
+  await expectStatus(
+    await review(a, firstDraft, 0, "accept", " \t\n "),
+    422,
+    "Rationale required",
+  );
+  const initial = await json(
+    await state(b, shared, [firstDraft]),
+    200,
+    "Member sees empty map",
+  );
+  assert.equal(initial.role, "member");
+  assert.equal(initial.graph, null);
+  assert.deepEqual(initial.reviews, []);
+
+  const requestId = crypto.randomUUID();
+  const replicas = await Promise.all([
+    review(a, firstDraft, 0, "accept", "First review", requestId),
+    review(a, firstDraft, 0, "accept", "First review", requestId),
+  ]);
+  const [accepted, replayed] = await Promise.all(
+    replicas.map((response) =>
+      json(response, 200, "Idempotent first publication")
+    ),
+  );
+  assert.equal(accepted.id, replayed.id);
+  assert.equal(accepted.reviewer_id, stewardId);
+  assert.equal(accepted.base_version, 0);
+  await expectStatus(
+    await review(a, firstDraft, 0, "reject", "First review", requestId),
+    409,
+    "Conflicting retry fails",
+  );
+  await expectStatus(
+    await review(a, firstDraft, 1, "reject"),
+    409,
+    "One review per draft",
+  );
+  const published = await json(
+    await state(b, shared, [firstDraft]),
+    200,
+    "B refreshes",
+  );
+  const v1 = published.graph;
+  assert.equal(v1.version, 1);
+  assert.equal(v1.parent_version, null);
+  assert.equal(v1.review.id, accepted.id);
+  assert.equal(v1.review.draft_id, firstDraft);
+  assert.deepEqual(v1.links[0].source_post_ids, [sharedSource]);
+  assert.equal(v1.links[0].polarity, "-");
+  assert.equal(v1.links[0].source_id, v1.factors[0].id);
+  assert.equal(v1.links[0].target_id, v1.factors[1].id);
+  assert.equal(v1.factors[0].draft_id, firstDraft);
+  assert.equal(v1.links[0].draft_id, firstDraft);
+
+  const rejected = await seed(result("Unreliable"));
+  const revise = await seed(result("Alternative"));
+  await json(
+    await review(a, rejected, 1, "reject", "Source too vague"),
+    200,
+    "Reject draft",
+  );
+  await json(
+    await review(a, revise, 1, "request_revision", "Clarify scope"),
+    200,
+    "Request revision",
+  );
+  const decisions = await json(
+    await state(b, shared, [rejected, revise]),
+    200,
+    "Read decisions",
+  );
+  assert.deepEqual(decisions.graph, v1);
+  assert.ok(
+    decisions.reviews.some((r: { rationale: string }) =>
+      r.rationale === "Source too vague"
+    ),
+  );
+  assert.ok(
+    decisions.reviews.some((r: { decision: string }) =>
+      r.decision === "request_revision"
+    ),
+  );
+
+  const badSign = result("Sign");
+  badSign.draft.links[0].polarity = "positive";
+  const badEndpoint = result("Endpoint");
+  badEndpoint.draft.links[0].target = v1.factors[1].id;
+  const badSource = result("Source");
+  badSource.draft.links[0].source_post_ids = [foreignSource];
+  const selfLink = result("Self");
+  selfLink.draft.links[0].target = selfLink.draft.links[0].source;
+  const duplicate = result("Duplicate");
+  duplicate.draft.factors[1].label = "Duplicate  volume";
+  const empty = result("Empty");
+  empty.draft.factors = [];
+  empty.draft.links = [];
+  const invalid = await Promise.all([
+    seed(badSign),
+    seed(badEndpoint),
+    seed(badSource),
+    seed(selfLink),
+    seed(duplicate),
+    seed(empty),
+    seed(result("Traffic")),
+    seed(result("Foreign"), [foreignSource]),
+  ]);
+  for (const id of invalid) {
+    await expectStatus(
+      await review(a, id, 1),
+      422,
+      "Invalid proposal rolls back",
+    );
+  }
+  const afterInvalid = await json(
+    await state(b, shared, invalid),
+    200,
+    "Read after invalid attempts",
+  );
+  assert.deepEqual(afterInvalid.reviews, []);
+  assert.deepEqual(afterInvalid.graph, v1);
+
+  await setRole(memberId, "steward");
+  const [left, right] = await Promise.all([
+    seed(result("Weather")),
+    seed(result("Schedule")),
+  ]);
+  const race = await Promise.all([review(a, left, 1), review(b, right, 1)]);
+  assert.deepEqual(race.map((response) => response.status).sort(), [200, 409]);
+  const conflict = await race.find((response) => response.status === 409)!
+    .json();
+  assert.equal(conflict.message, "stale_graph_version");
+  await race.find((response) => response.status === 200)!.body?.cancel();
+  await setRole(memberId, "member");
+  await expectStatus(
+    await review(b, race[0].ok ? right : left, 2),
+    403,
+    "Revoked steward cannot publish",
+  );
+  const latest = await json(
+    await state(b, shared, [left, right]),
+    200,
+    "Read committed second version",
+  );
+  assert.equal(latest.reviews.length, 1);
+  assert.equal(latest.graph.version, 2);
+  assert.equal(latest.graph.parent_version, 1);
+  assert.deepEqual(latest.graph.factors.slice(0, 2), v1.factors);
+  assert.deepEqual(latest.graph.links.slice(0, 1), v1.links);
+  assert.equal(latest.graph.factors.length, 4);
+  const [history] = await json(
+    await b(
+      `/rest/v1/pilot_graph_versions?select=version,factors,links,review:pilot_draft_reviews!inner(*)&topic_id=eq.${shared}&version=eq.1`,
+    ),
+    200,
+    "Read original version with review metadata",
+  );
+  assert.deepEqual(history.review, v1.review);
+  assert.deepEqual(history.factors, v1.factors);
+  assert.deepEqual(history.links, v1.links);
+  assert.equal(
+    (await json(
+      await review(a, firstDraft, 0, "accept", "First review", requestId),
+      200,
+      "Replay remains valid after the map advances",
+    )).id,
+    accepted.id,
+  );
+
+  for (const table of ["pilot_draft_reviews", "pilot_graph_versions"]) {
+    const url = `/rest/v1/${table}`;
+    await expectStatus(
+      await guest(url),
+      401,
+      "Guest cannot read review or graph",
+    );
+    assert.deepEqual(
+      await json(
+        await b(`${url}?topic_id=eq.${otherTopic}`),
+        200,
+        "Nonmember reads no rows",
+      ),
+      [],
+    );
+    await expectStatus(
+      await a(url, rpc({ topic_id: shared })),
+      403,
+      "Even a steward cannot insert directly",
+    );
+    await expectStatus(
+      await a(`${url}?topic_id=eq.${shared}`, {
+        ...rpc({ topic_id: shared }),
+        method: "PATCH",
+      }),
+      403,
+      "Even a steward cannot update directly",
+    );
+    await expectStatus(
+      await a(`${url}?topic_id=eq.${shared}`, {
+        method: "DELETE",
+      }),
+      403,
+      "Even a steward cannot delete directly",
+    );
+  }
+  await expectStatus(
+    await b(`/rest/v1/pilot_topic_members?topic_id=eq.${shared}`, {
+      ...rpc({ role: "steward" }),
+      method: "PATCH",
+    }),
+    403,
+    "Member cannot grant themselves steward access",
+  );
+  await expectStatus(
+    await admin(`/rest/v1/pilot_ai_drafts?id=eq.${firstDraft}`, {
+      ...rpc({ result: result("Edited") }),
+      method: "PATCH",
+    }),
+    400,
+    "Finalized AI draft remains immutable",
+  );
+  await expectStatus(
+    await admin(
+      `/rest/v1/pilot_topic_members?topic_id=eq.${shared}&user_id=eq.${memberId}`,
+      {
+        method: "DELETE",
+      },
+    ),
+    204,
+    "Operator withdraws B's topic access without changing history",
+  );
+  assert.equal(
+    await json(
+      await state(b, shared, [firstDraft]),
+      200,
+      "Revoked member reads no state",
+    ),
+    null,
+  );
+  for (const table of ["pilot_draft_reviews", "pilot_graph_versions"]) {
+    assert.deepEqual(
+      await json(
+        await b(`/rest/v1/${table}?topic_id=eq.${shared}`),
+        200,
+        "Revoked member cannot read existing shared reviews or versions",
+      ),
+      [],
+    );
+  }
+}
 
 function client(key: string, token?: string) {
   return (path: string, init: RequestInit = {}) =>

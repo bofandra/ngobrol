@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'backend.dart';
+import 'pilot_graph.dart';
 
 typedef PilotAccount = ({String id, String email});
 typedef PilotTopic = ({String id, String title});
@@ -45,6 +46,9 @@ class PilotDraft {
     required this.isMine,
     required this.status,
     required this.items,
+    this.model,
+    this.modelRevision,
+    this.promptVersion,
   });
 
   final String id;
@@ -52,6 +56,9 @@ class PilotDraft {
   final bool isMine;
   final PilotDraftStatus status;
   final List<PilotDraftItem> items;
+  final String? model;
+  final String? modelRevision;
+  final String? promptVersion;
 }
 
 typedef PilotDraftItem = ({
@@ -64,13 +71,20 @@ typedef PilotDiscussion = ({
   List<SharedPost> posts,
   List<PilotDraft> drafts,
   Map<String, SharedPost> sources,
+  PilotReviewState? review,
 });
+typedef PilotMapVersion = ({PilotGraph graph, Map<String, SharedPost> sources});
 
 class PilotException implements Exception {
-  const PilotException(this.message, {this.accessLost = false});
+  const PilotException(
+    this.message, {
+    this.accessLost = false,
+    this.refreshReview = false,
+  });
 
   final String message;
   final bool accessLost;
+  final bool refreshReview;
 }
 
 abstract interface class PilotBackend {
@@ -82,6 +96,8 @@ abstract interface class PilotBackend {
   Future<PilotDiscussion> discussion(String topicId);
   Future<SharedPost> post(String topicId, PilotPostRequest request);
   Future<PilotDraftStatus> draft(String topicId, PilotDraftRequest request);
+  Future<void> reviewDraft(String topicId, PilotReviewRequest request);
+  Future<PilotMapVersion> graphVersion(String topicId, int version);
 }
 
 class SupabasePilotBackend implements PilotBackend {
@@ -188,23 +204,118 @@ class SupabasePilotBackend implements PilotBackend {
         .toList();
     final drafts = pairs[1].map((row) => _draft(row, userId)).toList();
     final sources = {for (final post in posts) post.id: post};
-    final missing = {
-      for (final draft in drafts)
-        for (final id in draft.request.sources)
-          if (!sources.containsKey(id)) id,
-    };
-    if (missing.isNotEmpty) {
+    final review = await _reviewState(topicId, drafts);
+    await _loadSources(topicId, userId, sources, [
+      for (final draft in drafts) ...draft.request.sources,
+      ...?review?.graph?.sourceIds,
+    ]);
+    return (posts: posts, drafts: drafts, sources: sources, review: review);
+  }
+
+  Future<PilotReviewState?> _reviewState(
+    String topicId,
+    List<PilotDraft> drafts,
+  ) async {
+    try {
+      final row = await client.rpc<Map<String, dynamic>?>(
+        'read_pilot_graph_review',
+        params: {
+          'p_topic_id': topicId,
+          'p_draft_ids': drafts.map((draft) => draft.id).toList(),
+        },
+      );
+      if (row == null) {
+        throw const PilotException(
+          'Topic access is unavailable.',
+          accessLost: true,
+        );
+      }
+      return PilotReviewState.fromRow(row);
+    } on PostgrestException catch (error) {
+      // Older pilot installations can still use Talk and inspect AI drafts.
+      if (error.code == 'PGRST202') return null;
+      rethrow;
+    }
+  }
+
+  Future<void> _loadSources(
+    String topicId,
+    String? userId,
+    Map<String, SharedPost> sources,
+    Iterable<String> ids,
+  ) async {
+    final missing = ids.toSet().difference(sources.keys.toSet()).toList();
+    const batchSize = 100;
+    for (var offset = 0; offset < missing.length; offset += batchSize) {
       final rows = await client
           .from('pilot_posts')
           .select(_postColumns)
           .eq('topic_id', topicId)
-          .inFilter('id', missing.toList());
+          .inFilter('id', missing.skip(offset).take(batchSize).toList());
       for (final row in rows) {
         final post = SharedPost.fromRow(row, userId);
         sources[post.id] = post;
       }
     }
-    return (posts: posts, drafts: drafts, sources: sources);
+  }
+
+  @override
+  Future<PilotMapVersion> graphVersion(String topicId, int version) async {
+    final userId = account?.id;
+    final row = await client
+        .from('pilot_graph_versions')
+        .select('version,factors,links,review:pilot_draft_reviews!inner(*)')
+        .eq('topic_id', topicId)
+        .eq('version', version)
+        .maybeSingle();
+    if (row == null) {
+      throw const PilotException('This map version is unavailable.');
+    }
+    final graph = PilotGraph.fromRow(row);
+    final sources = <String, SharedPost>{};
+    await _loadSources(topicId, userId, sources, graph.sourceIds);
+    return (graph: graph, sources: sources);
+  }
+
+  @override
+  Future<void> reviewDraft(String topicId, PilotReviewRequest request) async {
+    try {
+      await client.rpc<Map<String, dynamic>>(
+        'review_pilot_draft',
+        params: {
+          'p_topic_id': topicId,
+          'p_draft_id': request.draftId,
+          'p_base_version': request.baseVersion,
+          'p_request_id': request.id,
+          'p_decision': request.decision.value,
+          'p_rationale': request.rationale,
+        },
+      );
+    } on PostgrestException catch (error) {
+      if (error.code == '42501' || error.code == 'PT409') {
+        throw PilotException(switch (error.message) {
+          'stale_graph_version' =>
+            'The map changed. Refresh and review the draft against the new version.',
+          'draft_already_reviewed' =>
+            'Another review is already saved for this draft.',
+          'review_request_conflict' =>
+            'This request ID belongs to a different review.',
+          _ => 'Steward access is required to review this draft.',
+        }, refreshReview: true);
+      }
+      if (error.code == 'PT422') {
+        throw PilotException(switch (error.message) {
+          'factor_label_conflict' =>
+            'A factor label conflicts with the map or another factor in this draft.',
+          'draft_sources_unavailable' =>
+            'One or more of the draft’s original sources are unavailable.',
+          'invalid_draft_graph' =>
+            'The proposed factors or relationships could not be validated.',
+          _ => 'This review or draft is unavailable.',
+        });
+      }
+      rethrow;
+    }
   }
 
   @override
@@ -275,7 +386,8 @@ class SupabasePilotBackend implements PilotBackend {
   }
 
   PilotDraft _draft(Map<String, dynamic> row, String? userId) {
-    final result = (row['result'] as Map?)?['draft'] as Map?;
+    final metadata = row['result'] as Map?;
+    final result = metadata?['draft'] as Map?;
     List<Map> section(String key) =>
         ((result?[key] as List?) ?? []).cast<Map>();
     List<String> ids(Map item) =>
@@ -285,6 +397,9 @@ class SupabasePilotBackend implements PilotBackend {
       request: (id: row['request_id'] as String, sources: ids(row)),
       isMine: row['requested_by'] == userId,
       status: PilotDraftStatus.fromRow(row['status'] as String),
+      model: metadata?['model'] as String?,
+      modelRevision: metadata?['model_revision'] as String?,
+      promptVersion: metadata?['prompt_version'] as String?,
       items: [
         for (final factor in section('factors'))
           (
