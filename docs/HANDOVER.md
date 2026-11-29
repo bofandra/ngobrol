@@ -109,3 +109,10 @@ Implemented locally in `5ace8c5` on `feat/flutter-demo`. Draft [PR #1](https://g
 ### Next task
 
 Implement explicit proposals that refer to canonical factor and link IDs and publish an auditable reversal as a new version.
+
+## Explicit graph revisions — preview foundation (2026-11-29)
+
+- Added `lib/pilot_revision.dart` and five synthetic unit tests in `test/pilot_revision_test.dart` (commits `e11e53b`, `f751876`). Preview supports edit/remove of existing canonical factors and links plus historical snapshot restoration, without mutating the current graph. Existing source references and IDs are preserved. No UI or server wiring yet.
+- [Revision/reversal contract](NEXT_SLICE_GRAPH_REVISION.md) defines proposed RPCs, discriminated AI/human publication origin, shared topic lock, exact replay, and RV01–RV14 acceptance gates. New factors/links, authoritative source validation, new provenance, publication and retention remain open.
+- This checkpoint was edited through GitHub; Flutter/Dart and a local Supabase stack were unavailable. New tests have not been run here. Prior 14-test evidence applies to the previous checkpoint only. No migration, deployment, Play upload or merge performed.
+- **Next task:** run the preview tests on the pinned toolchain, then implement the local proposal/review migration and verify AI/human publication races before wiring the Flutter UI.
