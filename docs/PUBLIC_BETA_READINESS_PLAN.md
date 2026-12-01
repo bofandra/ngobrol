@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document ID | NGB-PLAN-PBR-001 |
-| Version | 1.0 (proposed) |
+| Version | 1.1 (local S0/S1 checkpoint, release gates proposed) |
 | Baseline | 2026-12-02, main at `65d5f46c3713f40e1084128a1efa247ce62b2074` |
 | Current stage | Playable offline demo + invite-only multiplayer alpha |
 | Target | Safe, self-service, durable public beta on Web and Android |
@@ -23,9 +23,23 @@ A new eligible player can independently register, understand the rules, discover
 
 General availability (GA) is a later decision after beta evidence. Public beta does not mean all topics are public, all AI output is correct, or the service is ready for all ages or unlimited scale.
 
+### 1.2 Implementation checkpoint (2026-12-02)
+
+Work started from merged plan commit `7c35534` on `codex/public-beta-readiness`. The [handover](HANDOVER.md#public-beta-s0-and-s1) records test results and the [release evidence sheet](PUBLIC_BETA_RELEASE_EVIDENCE.md) records environment controls, threats and sign-off evidence.
+
+| Work | Status | Evidence or open condition |
+| --- | --- | --- |
+| NGB-001–002 | Baseline verified locally | Exact SHA, modes, migrations, available Android artifact and hosted API probes recorded in the handover. Hosted migration registry access remains unverified. |
+| NGB-003 | Workflow added | Local policy, authenticated integration and upgrade checks pass. A GitHub-hosted run and branch protection remain open. |
+| NGB-004–005 | Release controls and threat model proposed | Review environment and release permissions with the owner. Use the evidence record for each candidate. |
+| NGB-010–014 | Implemented for the local invite-only pilot | Player proposals, steward review, restoration, and history. Tests cover authorization, stale versions and a concurrent AI/human publication. Hosted rollout needs a separate decision. |
+| G1–G9 | Open | S1 supplies local graph evidence for G3. Identity, durable multiplayer, rewards, safety/privacy, operations and distribution gates still require evidence. |
+
+Next implementation slice is S2, beginning with the shared navigation and identity contract (NGB-020). Follow the safety and retention design in S5 before opening registration or collecting real player discussions.
+
 ## 2. Evidence and baseline gaps
 
-The baseline was inspected via GitHub source and repository metadata, not by rerunning the app or auditing live infrastructure. Historical test/deployment statements below are from [HANDOVER](HANDOVER.md); they must be reverified against each release candidate.
+This section records the original plan baseline. Its historical test and deployment statements come from [HANDOVER](HANDOVER.md). The implementation checkpoint above records subsequent verification.
 
 | Area | Implemented evidence | Gap / implication |
 | --- | --- | --- |
@@ -384,11 +398,9 @@ Provide separate server-enforced switches for signup, topic creation, posting, A
 
 ## 12. Immediate next actions
 
-1. Confirm baseline and reproduce checks (NGB-001–005) without delaying the existing graph revision slice.
-2. Implement **NGB-010** and **NGB-011** locally, following the precise revision contract and shared topic lock.
-3. Complete NGB-012–014, including concurrent AI/human publishes and reversal, then update HANDOVER with actual test evidence.
-4. In parallel design S2 authorization and S5 retention/moderation contracts; start environment and CI work. Do not enable public signup.
-5. Convert backlog items into issues incrementally once reviewed. Do not mark existing offline-only behavior as a completed multiplayer requirement.
+1. Start **NGB-020** with the invite-only membership and the [environment and privacy design](PUBLIC_BETA_RELEASE_EVIDENCE.md#carry-forward).
+2. Verify the backend workflow on the candidate PR and review environment controls, branch protection and release approvals with the owner.
+3. Detail S5 moderation and retention alongside S2 authorization. Keep public signup disabled through implementation and staging verification.
 
 ## 13. Source references and change control
 
@@ -398,4 +410,4 @@ Provide separate server-enforced switches for signup, topic creation, posting, A
 - [Pilot backend guide](../supabase/README.md), [README](../README.md)
 - [Baseline commit](https://github.com/bofandra/ngobrol/commit/65d5f46c3713f40e1084128a1efa247ce62b2074)
 
-The audit was static and selective; test results and hosted deployment states were not independently rerun or rechecked. New backlog items, architecture details, numerical targets, age defaults, roles and delivery ordering are proposals requiring owner review. This document changes no runtime behavior, public registration, production environment or release status.
+Backlog items beyond the implementation checkpoint, numerical targets, age defaults, roles and delivery ordering remain proposals for owner review. Record candidate-specific results in the handover and the release evidence sheet.

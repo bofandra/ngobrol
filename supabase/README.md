@@ -24,17 +24,29 @@ AI defaults to disabled. For synthetic development tests, set `NGOBROL_ENABLE_PI
 
 ## Review a draft and publish a map
 
-Apply both pilot migrations on the disposable development stack. Existing invitations default to `member`. An operator can set `pilot_topic_members.role` to `steward` for a specific topic and user. Members can inspect drafts, review decisions and map history. Stewards can record one decision per completed draft.
+Apply the pilot migrations on the disposable development stack. Existing invitations default to `member`. An operator can set `pilot_topic_members.role` to `steward` for a specific topic and user. Members can inspect drafts, review decisions and map history. Stewards can record one decision per completed draft.
 
 | Endpoint | JSON inputs or filters | Result |
 | --- | --- | --- |
 | `POST /rest/v1/rpc/read_pilot_graph_review` | `p_topic_id`, `p_draft_ids` | Caller role, requested draft decisions and current committed map. An empty map has base version 0. |
 | `POST /rest/v1/rpc/review_pilot_draft` | `p_topic_id`, `p_draft_id`, `p_base_version`, `p_request_id`, `p_decision`, `p_rationale` | Saved decision. `accept` publishes the next version. `reject` and `request_revision` save the rationale. |
-| `GET /rest/v1/pilot_graph_versions` | Filter by `topic_id` and `version` | Immutable snapshot. Embed `pilot_draft_reviews` for the review record. |
+| `POST /rest/v1/rpc/read_pilot_graph_version` | `p_topic_id`, `p_version` | Immutable snapshot with its AI or member review and source references. |
 
-Reuse the request UUID and payload for a retry. HTTP 409 covers stale versions, mismatched replays, and drafts already reviewed under a different request. HTTP 422 covers invalid changes or missing sources. Refresh before confirming a review against a new base. Publishing adds factors and relationships from the draft, with questions retained in the source draft. Explicit edits and reversals require a future proposal workflow.
+Reuse the request UUID and payload for a retry. HTTP 409 covers stale versions, mismatched replays, and drafts already reviewed under a different request. HTTP 422 covers invalid changes or missing sources. Refresh before confirming a review against a new base. Publishing adds factors and relationships from the draft, with questions retained in the source draft.
 
 The private transaction is `SECURITY DEFINER` with an empty search path. Only the authenticated invoker RPC is exposed through PostgREST. The private function checks the authenticated identity and locks the topic and steward membership before writing. Read policies reuse the topic membership restriction. Review records and versions have no client mutation grants. The proof of provenance uses immutable completed drafts and same-topic source IDs. Source text follows post access and availability. Reviewed drafts and reviewer accounts have audit references that require a retention workflow before deletion outside a full topic cleanup.
+
+## Propose a map revision or restoration
+
+| Endpoint | JSON inputs | Result |
+| --- | --- | --- |
+| `POST /rest/v1/rpc/create_pilot_revision` | `p_topic_id`, `p_request_id`, `p_base_version`, `p_kind`, `p_operations`, `p_target_version`, `p_rationale`, `p_source_post_ids` | Saves a pending proposal for the current version. An exact replay by its author returns the original proposal. |
+| `POST /rest/v1/rpc/read_pilot_revisions` | `p_topic_id`, optional `p_before` proposal ID | Up to 20 newest proposals with their decisions. Use the last returned ID to retrieve older rows. |
+| `POST /rest/v1/rpc/review_pilot_revision` | `p_topic_id`, `p_proposal_id`, `p_request_id`, `p_base_version`, `p_decision`, `p_rationale` | Saves a steward decision. `accept` atomically publishes the next version. |
+
+An `edit` has 1–20 operations and a null target version. Use `update_factor`, `remove_factor`, `update_link` or `remove_link` with the canonical `id`. A `reverse` has null operations and an earlier version in the same topic as its target. For either kind, select 1–6 same-topic source posts. Revisions preserve original item IDs and source references. Publication history also identifies the proposal, author, cited posts, review and any restoration target.
+
+The Flutter pilot checks `supports_revisions` from `read_pilot_graph_review`. It continues to handle the older invite-only API. Coordinate any approved deployment with the client update before the first member revision is published. Older clients expect the current snapshot to have an AI review. See the [revision contract](../docs/NEXT_SLICE_GRAPH_REVISION.md).
 
 ## Verify locally
 
@@ -58,3 +70,5 @@ PY
 ```
 
 `supabase/tests/pilot_policies.sql` also checks grants, RLS and idempotency directly in a rolled-back transaction. Run it as `postgres` against the disposable local database after migrating.
+
+The [Supabase pilot backend workflow](../.github/workflows/pilot-backend.yml) runs both suites with deterministic inference. Its upgrade check starts at `20261128235454`, publishes a synthetic AI graph, applies the forward migration in a rolled-back transaction, and verifies that the prior version and review are still readable. Run `supabase/tests/pilot_revision_upgrade.sql` against the disposable stack at that prior migration to repeat the upgrade case.

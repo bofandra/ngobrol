@@ -1,10 +1,10 @@
 # Next slice — explicit graph revisions and reversal
 
-As of 2026-12-02, the client-side preview passes its tests on Flutter 3.35.2 and Dart 3.9.0. The server contract remains a proposal. Continues FR09, FR12, FR13, FR17 and FR18.
+Implemented for the local invite-only pilot on 2026-12-02. See the [handover](HANDOVER.md#public-beta-s0-and-s1) for verification and rollout status. Continues FR09, FR12, FR13, FR17 and FR18.
 
 ## What exists now
 
-`lib/pilot_revision.dart` previews edits to existing factor labels/definitions and link polarity/rationale/uncertainty, explicit removals, and restoration of a historical snapshot. It preserves original item IDs and original source references, returns immutable copies, and rejects stale bases, duplicate/unknown targets, label collisions, invalid links and empty edits. This is not a publication or an authorization boundary. The preview currently does not support new factors/links, changing endpoints, adding new source IDs, or author attribution.
+`lib/pilot_revision.dart` previews edits to existing factor names and definitions, link polarity, rationale and uncertainty, explicit removals, and restoration of a historical snapshot. Migration `20261201232520` validates these changes independently and stores immutable proposals, decisions and versions. Original item IDs and source references remain in the snapshots. The publishing proposal records author attribution and selected source posts. Adding factors or links and changing endpoints are S3 operations.
 
 ## Player experience
 
@@ -16,16 +16,16 @@ As of 2026-12-02, the client-side preview passes its tests on Flutter 3.35.2 and
 
 Example: current v5, target v3. Acceptance produces v6 with v3's graph contents, parent v5 and explicit reversal target v3. Later changes made in v4–v5 are not silently retained. Show a warning about those differences before submission and approval.
 
-## Proposed backend contract
+## Backend contract
 
-Use a forward-only migration created with the pinned Supabase CLI. Existing versions have mandatory `review_id` and the client expects a draft-specific `review`. Do not fake a human proposal as an AI draft. Introduce a separate immutable proposal/review origin and permit exactly one origin for each graph version. Retain old AI review IDs; update the read RPC and history parsing in the same compatible slice (add a versioned response or explicitly coordinate client rollout). Preserve original item provenance, append revision provenance including proposal/author/selected source IDs, and allow new item IDs in the human proposal namespace.
+The forward migration retains existing AI `review_id` values and permits exactly one origin per graph version. Current and historical read RPCs identify the origin and include the relevant review. Human publications include the original proposal, author and selected post IDs alongside the snapshot. Update the pilot client before publishing a human revision on any approved hosted environment. See the [API guide](../supabase/README.md#propose-a-map-revision-or-restoration).
 
-| Proposed RPC | Request | Result |
+| RPC | Request | Result |
 |---|---|---|
 | create_pilot_revision | topic_id, request_id, base_version, kind, operations OR target_version, rationale, source_post_ids | immutable pending proposal, exact replay returns same ID |
 | review_pilot_revision | topic_id, proposal_id, request_id, base_version, decision, rationale | saved review and resulting version (accept only) |
-| read_pilot_revisions | topic_id, cursor | same-topic pending/decided proposals and provenance |
-| read graph/history | existing topic/version plus discriminated origin | snapshot and either AI review or human review metadata |
+| read_pilot_revisions | topic_id, before (optional proposal ID) | up to 20 same-topic proposals and their decisions |
+| read_pilot_graph_version | topic_id, version | snapshot and either AI review or human review metadata |
 
 RPC parameters should use the existing p_ convention. Proposed operation payloads reference canonical IDs, not labels. An edit batch initially supports update_factor, remove_factor, update_link, remove_link, with only allowed keys; add_factor/add_link and endpoint changes are subsequent operations. New IDs derive from proposal ID and operation ordinal on the server; never trust client-generated canonical IDs. Reversal target is an integer greater than zero and less than base_version; server loads the snapshot under topic scope. Do not accept a client-provided replacement snapshot. No-op revisions should be rejected on server, including a reversal with identical contents.
 
