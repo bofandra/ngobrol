@@ -1,0 +1,31 @@
+# Decision log
+
+Owner-confirmed versus proposed decisions are deliberately separate.
+
+| ID | Status | Decision | Rationale |
+|---|---|---|---|
+| D01 | Owner confirmed | Name Ngobrol, informal Indonesian discussion | approachable |
+| D02 | Owner confirmed | Multiplayer game for open topics; questions, answers, suggestions | learn systems thinking through play |
+| D03 | Owner confirmed | AI maps discussion into causal diagrams; votes on factors/links; direct change proposals | visible, collaborative understanding |
+| D04 | Owner confirmed | XP according to meaningful contribution, discussions never end based on participation | cumulative knowledge |
+| D05 | Owner confirmed | Flutter + Supabase | final stack; supersedes earlier web/Node architecture in original DOCX |
+| D06 | Implemented proposal | Separate feature branch and unmerged draft PR #1 | protect main, review first |
+| D07 | Design proposal | Midnight navy, teal, gold, cozy game aesthetic; mobile-first | approachable and consistent with concept art |
+| D08 | Design proposal | Human-gated canonical graph, votes not proof, evidence separately tracked | epistemic quality |
+| D09 | Design proposal | Steward-based MVP review, versioned reversible changes | practical governance; validate |
+| D10 | Design proposal | XP rules, caps, badges and thresholds | experiment; avoid farming |
+| D11 | Implemented proposal | Offline playtest, seeded data, deterministic AI prompt, optional sandbox posts | runnable without external configuration |
+| D12 | Open | Auth policy, public/private defaults, age/retention, stewards and appeal | pilot safety |
+| D13 | Open | AI provider, model, prompt evaluation, cost and latency | requires testing and budget |
+| D14 | Open | Hosting, app stores, team capacity, branding/trademark, localization | not yet committed |
+| D15 | Implemented for P0, 2026-11-28 | Bundle the web renderer and game art and distribute the release files through draft PR CI | lets reviewers run the demo from a local server |
+| D16 | Implemented for P0, 2026-11-28 | Pending proposals and relationship votes have separate controls | keeps causal agreement and changes to the diagram distinct |
+| D17 | Owner confirmed, 2026-11-28 | Android application ID `com.bofandra.ngobrol` with a signed bundle for Internal testing | first Android release of the offline playtest |
+| D18 | Owner confirmed provider, 2026-11-28 | Use Hugging Face Spaces for development AI. The private development Space uses Gradio ZeroGPU and a pinned Qwen model | provides a server-side endpoint for testing proposal generation with synthetic data. Pilot capacity is still open |
+| D19 | Implemented locally, 2026-11-28 | Pilot topic memberships are provisioned by an operator. AI draft requests use selected posts and a per-request reservation | isolates topics and prevents concurrent retries from generating duplicate drafts. Self-service invites and human review UI are later slices |
+| D20 | Implemented, 2026-11-29 | Enable the Flutter pilot with an explicit build mode and project-specific Auth storage | preserves the credential-free playtest and keeps pilot sessions isolated from demo sessions |
+| D21 | Implemented locally, 2026-11-29 | Operator-granted stewards review whole AI drafts. Accept appends an immutable graph snapshot. Reject and request revision record a reason. A label collision requires revision. | Current drafts use label-based endpoints. Draft IDs and item positions give stable graph IDs, preserve provenance, and let reviewers make merge decisions explicitly when editing is available. The topic lock and expected version protect concurrent reviews. Pilot governance remains open. |
+| D22 | Owner confirmed, 2026-11-29 | Hold the first public Google Play release for public multiplayer. Publish the standalone offline playtest privacy policy. | The signed offline candidate remains available for future local testing. The public multiplayer release needs its own verified data and safety disclosures. |
+| D23 | Design proposal, 2026-11-29 | Human graph revisions have a separate proposal and review origin. Reversal publishes a historical snapshot as a new version and preserves prior versions. | Preserve canonical IDs, source lineage, expected-base checks, and shared topic serialization. The preview code is in the branch. The backend and UI remain proposed. |
+
+Do not treat proposed design numbers or illustrative artwork as final. Append new decisions with date, alternatives, rationale and owner approval where material.
