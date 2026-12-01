@@ -1,0 +1,53 @@
+name: Supabase pilot backend
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_CLI_VERSION: '3.4.0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Start disposable Supabase and apply all migrations
+        run: |
+          command -v psql >/dev/null || sudo apt-get install -y postgresql-client
+          npx --yes "supabase@$SUPABASE_CLI_VERSION" start \
+            --exclude realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor \
+            > /dev/null
+      - name: Verify grants, RLS and authenticated API flows
+        run: |
+          psql -X "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+            -f supabase/tests/pilot_policies.sql
+          python3 - <<'PY'
+          import json, os, subprocess
+
+          status = json.loads(subprocess.check_output([
+              'npx', '--yes', 'supabase@' + os.environ['SUPABASE_CLI_VERSION'],
+              'status', '-o', 'json',
+          ], text=True))
+          keys = ('API_URL', 'PUBLISHABLE_KEY', 'SECRET_KEY', 'ANON_KEY', 'SERVICE_ROLE_KEY')
+          env = {key: value for key, value in os.environ.items() if key != 'NGOBROL_HF_READ_TOKEN'}
+          env.update({key: status[key] for key in keys if status.get(key)})
+          subprocess.run([
+              'npx', '--yes', 'deno@2.9.6', 'test', '--allow-env', '--allow-net=127.0.0.1:54321',
+              'supabase/tests/pilot_integration.ts',
+          ], env=env, check=True)
+          PY
+      - name: Verify forward migration against an existing map
+        run: |
+          npx --yes "supabase@$SUPABASE_CLI_VERSION" db reset --version 20261128235454 --no-seed
+          psql -X "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+            -f supabase/tests/pilot_revision_upgrade.sql
+      - name: Stop disposable Supabase
+        if: always()
+        run: npx --yes "supabase@$SUPABASE_CLI_VERSION" stop --no-backup

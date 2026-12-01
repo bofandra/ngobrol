@@ -1,3 +1,5 @@
+import 'pilot_revision_operation.dart';
+
 enum PilotReviewDecision {
   accept('accept', 'Published', 'Accept & publish'),
   reject('reject', 'Rejected', 'Reject draft'),
@@ -20,7 +22,8 @@ typedef PilotReviewRequest = ({
 
 class PilotReview {
   const PilotReview({
-    required this.draftId,
+    this.draftId,
+    this.proposalId,
     required this.reviewerId,
     required this.baseVersion,
     required this.decision,
@@ -29,7 +32,8 @@ class PilotReview {
   });
 
   factory PilotReview.fromRow(Map row) => PilotReview(
-    draftId: row['draft_id'] as String,
+    draftId: row['draft_id'] as String?,
+    proposalId: row['proposal_id'] as String?,
     reviewerId: row['reviewer_id'] as String,
     baseVersion: row['base_version'] as int,
     decision: PilotReviewDecision.values.firstWhere(
@@ -39,12 +43,63 @@ class PilotReview {
     createdAt: DateTime.parse(row['created_at'] as String),
   );
 
-  final String draftId;
+  final String? draftId;
+  final String? proposalId;
   final String reviewerId;
   final int baseVersion;
   final PilotReviewDecision decision;
   final String rationale;
   final DateTime createdAt;
+}
+
+typedef PilotRevisionRequest = ({
+  String id,
+  int baseVersion,
+  List<PilotRevisionOperation> operations,
+  int? targetVersion,
+  String rationale,
+  List<String> sourceIds,
+});
+
+typedef PilotRevisionReviewRequest = ({
+  String id,
+  String proposalId,
+  int baseVersion,
+  PilotReviewDecision decision,
+  String rationale,
+});
+
+class PilotGraphRevision {
+  const PilotGraphRevision({
+    required this.id,
+    required this.authorId,
+    required this.request,
+    required this.review,
+  });
+
+  factory PilotGraphRevision.fromRow(Map row) => PilotGraphRevision(
+    id: row['id'] as String,
+    authorId: row['author_id'] as String,
+    request: (
+      id: row['request_id'] as String,
+      baseVersion: row['base_version'] as int,
+      operations: [
+        for (final op in (row['operations'] as List? ?? []).cast<Map>())
+          PilotRevisionOperation.fromRow(op),
+      ],
+      targetVersion: row['target_version'] as int?,
+      rationale: row['rationale'] as String,
+      sourceIds: (row['source_post_ids'] as List).cast<String>(),
+    ),
+    review: row['review'] == null
+        ? null
+        : PilotReview.fromRow(row['review'] as Map),
+  );
+
+  final String id;
+  final String authorId;
+  final PilotRevisionRequest request;
+  final PilotReview? review;
 }
 
 typedef PilotGraphFactor = ({
@@ -72,44 +127,53 @@ class PilotGraph {
     required this.review,
     required this.factors,
     required this.links,
+    this.revision,
   });
 
-  factory PilotGraph.fromRow(Map row) => PilotGraph(
-    version: row['version'] as int,
-    review: PilotReview.fromRow(row['review'] as Map),
-    factors: [
-      for (final factor in (row['factors'] as List).cast<Map>())
-        (
-          id: factor['id'] as String,
-          draftId: factor['draft_id'] as String,
-          label: factor['label'] as String,
-          definition: factor['definition'] as String,
-          sourceIds: (factor['source_post_ids'] as List).cast<String>(),
-        ),
-    ],
-    links: [
-      for (final link in (row['links'] as List).cast<Map>())
-        (
-          id: link['id'] as String,
-          sourceId: link['source_id'] as String,
-          targetId: link['target_id'] as String,
-          draftId: link['draft_id'] as String,
-          polarity: link['polarity'] as String,
-          rationale: link['rationale'] as String,
-          uncertainty: link['uncertainty'] as String,
-          sourceIds: (link['source_post_ids'] as List).cast<String>(),
-        ),
-    ],
-  );
+  factory PilotGraph.fromRow(Map row) {
+    final revision = row['origin'] == 'human'
+        ? PilotGraphRevision.fromRow(row['revision'] as Map)
+        : null;
+    return PilotGraph(
+      version: row['version'] as int,
+      review: revision?.review ?? PilotReview.fromRow(row['review'] as Map),
+      revision: revision,
+      factors: [
+        for (final factor in (row['factors'] as List).cast<Map>())
+          (
+            id: factor['id'] as String,
+            draftId: factor['draft_id'] as String,
+            label: factor['label'] as String,
+            definition: factor['definition'] as String,
+            sourceIds: (factor['source_post_ids'] as List).cast<String>(),
+          ),
+      ],
+      links: [
+        for (final link in (row['links'] as List).cast<Map>())
+          (
+            id: link['id'] as String,
+            sourceId: link['source_id'] as String,
+            targetId: link['target_id'] as String,
+            draftId: link['draft_id'] as String,
+            polarity: link['polarity'] as String,
+            rationale: link['rationale'] as String,
+            uncertainty: link['uncertainty'] as String,
+            sourceIds: (link['source_post_ids'] as List).cast<String>(),
+          ),
+      ],
+    );
+  }
 
   final int version;
   final PilotReview review;
+  final PilotGraphRevision? revision;
   final List<PilotGraphFactor> factors;
   final List<PilotGraphLink> links;
 
   Iterable<String> get sourceIds => [
     for (final factor in factors) ...factor.sourceIds,
     for (final link in links) ...link.sourceIds,
+    ...?revision?.request.sourceIds,
   ];
 
   bool get hasFeedbackLoop {
@@ -142,10 +206,17 @@ class PilotReviewState {
     required this.isSteward,
     required this.reviews,
     required this.graph,
+    this.supportsRevisions = false,
+    this.revisions = const [],
   });
 
-  factory PilotReviewState.fromRow(Map row) => PilotReviewState(
+  factory PilotReviewState.fromRow(
+    Map row, {
+    List<PilotGraphRevision> revisions = const [],
+  }) => PilotReviewState(
     isSteward: row['role'] == 'steward',
+    supportsRevisions: row['supports_revisions'] == true,
+    revisions: revisions,
     reviews: {
       for (final review in (row['reviews'] as List).cast<Map>())
         review['draft_id'] as String: PilotReview.fromRow(review),
@@ -156,6 +227,8 @@ class PilotReviewState {
   );
 
   final bool isSteward;
+  final bool supportsRevisions;
+  final List<PilotGraphRevision> revisions;
   final Map<String, PilotReview> reviews;
   final PilotGraph? graph;
 

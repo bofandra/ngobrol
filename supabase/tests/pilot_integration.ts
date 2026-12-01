@@ -722,7 +722,26 @@ async function verifyGraphReview({
     accepted.id,
   );
 
-  for (const table of ["pilot_draft_reviews", "pilot_graph_versions"]) {
+  await verifyHumanRevisions({
+    a,
+    b,
+    guest,
+    shared,
+    otherTopic,
+    sharedSource,
+    foreignSource,
+    setRole: (role) => setRole(memberId, role),
+    seedRaceDraft: () => seed(result("Bus frequency")),
+    reviewRaceDraft: (id, base) => review(a, id, base),
+  });
+
+  const readOnlyTables = [
+    "pilot_draft_reviews",
+    "pilot_graph_versions",
+    "pilot_graph_revisions",
+    "pilot_revision_reviews",
+  ];
+  for (const table of readOnlyTables) {
     const url = `/rest/v1/${table}`;
     await expectStatus(
       await guest(url),
@@ -792,7 +811,7 @@ async function verifyGraphReview({
     ),
     null,
   );
-  for (const table of ["pilot_draft_reviews", "pilot_graph_versions"]) {
+  for (const table of readOnlyTables) {
     assert.deepEqual(
       await json(
         await b(`/rest/v1/${table}?topic_id=eq.${shared}`),
@@ -802,6 +821,338 @@ async function verifyGraphReview({
       [],
     );
   }
+}
+
+async function verifyHumanRevisions({
+  a,
+  b,
+  guest,
+  shared,
+  otherTopic,
+  sharedSource,
+  foreignSource,
+  setRole,
+  seedRaceDraft,
+  reviewRaceDraft,
+}: {
+  a: ReturnType<typeof client>;
+  b: ReturnType<typeof client>;
+  guest: ReturnType<typeof client>;
+  shared: string;
+  otherTopic: string;
+  sharedSource: string;
+  foreignSource: string;
+  setRole: (role: "steward" | "member") => Promise<void>;
+  seedRaceDraft: () => Promise<string>;
+  reviewRaceDraft: (id: string, base: number) => Promise<Response>;
+}) {
+  const call = (
+    player: typeof a,
+    name: string,
+    args: Record<string, unknown>,
+  ) =>
+    player(`/rest/v1/rpc/${name}`, {
+      method: "POST",
+      body: JSON.stringify({ p_topic_id: shared, ...args }),
+    });
+  const version = (number: number, player = b, topic = shared) =>
+    call(player, "read_pilot_graph_version", {
+      p_version: number,
+      p_topic_id: topic,
+    });
+  const v1 = await json(await version(1), 200, "Read legacy AI origin (RV13)");
+  assert.equal(v1.origin, "ai");
+  const v2 = await json(await version(2), 200, "Read base for human edit");
+  const edit = [
+    { op: "update_factor", id: v2.factors[0].id, label: "Motorized traffic" },
+    { op: "update_link", id: v2.links[0].id, polarity: "+" },
+  ];
+  const submit = (
+    operations: unknown,
+    overrides: Record<string, unknown> = {},
+    player = b,
+  ) =>
+    call(player, "create_pilot_revision", {
+      p_request_id: crypto.randomUUID(),
+      p_base_version: 2,
+      p_kind: "edit",
+      p_operations: operations,
+      p_target_version: null,
+      p_rationale: "Separate school traffic from through traffic",
+      p_source_post_ids: [sharedSource],
+      ...overrides,
+    });
+  const review = (
+    proposal: { id: string; base_version: number },
+    overrides: Record<string, unknown> = {},
+    player = a,
+  ) =>
+    call(player, "review_pilot_revision", {
+      p_request_id: crypto.randomUUID(),
+      p_proposal_id: proposal.id,
+      p_base_version: proposal.base_version,
+      p_decision: "accept",
+      p_rationale: "Review supported by sources",
+      ...overrides,
+    });
+
+  for (
+    const [ops, reason] of [
+      [
+        [{ op: "remove_factor", id: v2.factors[0].id }],
+        "incident_links_require_removal",
+      ],
+      [
+        [{ op: "remove_link", id: crypto.randomUUID() }],
+        "unknown_revision_target",
+      ],
+      [
+        [{ ...edit[0], label: v2.factors[1].label.toUpperCase() }],
+        "factor_label_conflict",
+      ],
+      [[{ ...edit[0], label: v2.factors[0].label }], "empty_revision"],
+      [[{ ...edit[0], evidence: true }], "invalid_revision_operation"],
+      [[{ op: "replace_graph", id: edit[0].id }], "invalid_revision_operation"],
+      [[{ ...edit[0], label: null }], "invalid_revision_field"],
+      [
+        [{ op: "update_link", id: edit[1].id, polarity: "-" }, edit[1]],
+        "invalid_revision_operation",
+      ],
+      [[], "invalid_revision_size"],
+    ] as const
+  ) {
+    assert.equal(
+      (await json(await submit(ops), 422, "Reject invalid edit (RV02–RV05)"))
+        .message,
+      reason,
+    );
+  }
+  for (const sources of [[foreignSource], [sharedSource, sharedSource], []]) {
+    await expectStatus(
+      await submit(edit, { p_source_post_ids: sources }),
+      422,
+      "Invalid selected sources (RV02)",
+    );
+  }
+  await expectStatus(
+    await submit(edit, { p_topic_id: otherTopic }),
+    403,
+    "Foreign topic submission (RV02)",
+  );
+  assert.deepEqual(
+    await json(
+      await call(b, "read_pilot_revisions", {}),
+      200,
+      "Failed submissions left no proposals",
+    ),
+    [],
+  );
+
+  const requestId = crypto.randomUUID();
+  const saved = await json(
+    await submit(edit, { p_request_id: requestId }),
+    200,
+    "Save a pending proposal (RV01)",
+  );
+  assert.equal(
+    await json(await version(3), 200, "Pending proposal does not publish"),
+    null,
+  );
+  assert.equal(
+    (await json(
+      await submit(edit, { p_request_id: requestId }),
+      200,
+      "Replay submission (RV08)",
+    )).id,
+    saved.id,
+  );
+  await expectStatus(
+    await submit(edit, {
+      p_request_id: requestId,
+      p_rationale: "Different payload",
+    }),
+    409,
+    "Conflicting submission replay (RV08)",
+  );
+  await expectStatus(
+    await review(saved, {}, b),
+    403,
+    "Ordinary member cannot review (RV06)",
+  );
+  await expectStatus(
+    await review(saved, {}, guest),
+    401,
+    "Anonymous request cannot review (RV06)",
+  );
+
+  for (const decision of ["reject", "request_revision"]) {
+    const proposal = await json(
+      await submit(edit),
+      200,
+      "Save another proposal",
+    );
+    const reviewed = await json(
+      await review(proposal, { p_decision: decision }),
+      200,
+      "Non-publishing decision (RV09)",
+    );
+    assert.equal(reviewed.decision, decision);
+    assert.equal(reviewed.published_version, null);
+    assert.equal(reviewed.rationale, "Review supported by sources");
+  }
+  const removal = await json(
+    await submit([
+      { op: "remove_factor", id: edit[0].id },
+      { op: "remove_link", id: edit[1].id },
+    ]),
+    200,
+    "Explicit incident-link removal is valid (RV03)",
+  );
+  assert.ok(removal.id);
+
+  await setRole("steward");
+  const competingDraft = await seedRaceDraft();
+  const raceReviewId = crypto.randomUUID();
+  const [aiRace, humanRace] = await Promise.all([
+    reviewRaceDraft(competingDraft, 2),
+    review(saved, { p_request_id: raceReviewId }, b),
+  ]);
+  assert.deepEqual([aiRace.status, humanRace.status].sort(), [200, 409]);
+  const raceFailure = aiRace.ok ? humanRace : aiRace;
+  assert.equal(
+    (await json(raceFailure, 409, "Only one next version (RV07)")).message,
+    "stale_graph_version",
+  );
+  const reviewId = aiRace.ok ? crypto.randomUUID() : raceReviewId;
+  let humanProposal = saved;
+  let humanReview;
+  if (aiRace.ok) {
+    await aiRace.body?.cancel();
+    humanProposal = await json(
+      await submit(edit, { p_base_version: 3 }),
+      200,
+      "Submit again against refreshed base",
+    );
+    humanReview = await json(
+      await review(humanProposal, { p_request_id: reviewId }, b),
+      200,
+      "Publish edited map",
+    );
+  } else {
+    humanReview = await json(humanRace, 200, "Publish edited map");
+  }
+  const published = await json(
+    await version(humanReview.published_version),
+    200,
+    "Read human origin and lineage (RV04, RV13)",
+  );
+  assert.equal(published.origin, "human");
+  assert.equal(published.revision.id, humanProposal.id);
+  assert.equal(published.revision.author_id, humanProposal.author_id);
+  assert.deepEqual(published.revision.source_post_ids, [sharedSource]);
+  assert.equal(published.factors[0].id, edit[0].id);
+  assert.equal(published.factors[0].label, edit[0].label);
+  assert.deepEqual(
+    published.factors[0].source_post_ids,
+    v2.factors[0].source_post_ids,
+  );
+  assert.equal(published.links[0].id, edit[1].id);
+  assert.equal(published.links[0].polarity, edit[1].polarity);
+  const original = await json(
+    await version(2),
+    200,
+    "Prior version remains unchanged (RV04)",
+  );
+  assert.deepEqual(original, v2);
+  assert.equal(
+    (await json(
+      await review(humanProposal, { p_request_id: reviewId }, b),
+      200,
+      "Review exact replay (RV08)",
+    )).id,
+    humanReview.id,
+  );
+  await expectStatus(
+    await review(humanProposal, {
+      p_request_id: reviewId,
+      p_rationale: "Changed",
+    }, b),
+    409,
+    "Review payload conflict",
+  );
+  await setRole("member");
+  await expectStatus(
+    await review(humanProposal, { p_request_id: reviewId }, b),
+    403,
+    "Revoked steward cannot replay (RV06)",
+  );
+  assert.equal(
+    await json(
+      await version(published.version, b, otherTopic),
+      200,
+      "No foreign topic history (RV12)",
+    ),
+    null,
+  );
+
+  const reverse = (base: number, target: number) =>
+    submit(null, {
+      p_base_version: base,
+      p_kind: "reverse",
+      p_target_version: target,
+    });
+  await expectStatus(
+    await reverse(published.version, published.version),
+    422,
+    "Unknown or future target (RV11)",
+  );
+  const restore = await json(
+    await reverse(published.version, 1),
+    200,
+    "Propose restoring first snapshot",
+  );
+  const restoredReview = await json(
+    await review(restore),
+    200,
+    "Review and restore (RV10)",
+  );
+  const restored = await json(
+    await version(restoredReview.published_version),
+    200,
+    "Read restored version and origin",
+  );
+  assert.equal(restored.version, published.version + 1);
+  assert.equal(restored.parent_version, published.version);
+  assert.equal(restored.revision.target_version, 1);
+  assert.deepEqual(restored.factors, v1.factors);
+  assert.deepEqual(restored.links, v1.links);
+  await expectStatus(
+    await reverse(restored.version, 1),
+    422,
+    "Identical reversal rejected (RV11)",
+  );
+  assert.deepEqual(
+    (await json(
+      await call(b, "read_pilot_graph_review", { p_draft_ids: [] }),
+      200,
+      "Current map includes human publications",
+    )).graph,
+    restored,
+  );
+  const proposals = await json(
+    await call(b, "read_pilot_revisions", {}),
+    200,
+    "Read review history",
+  );
+  assert.equal(proposals[0].id, restore.id);
+  assert.deepEqual(
+    await json(
+      await call(b, "read_pilot_revisions", { p_before: restore.id }),
+      200,
+      "Page after a stable cursor",
+    ),
+    proposals.slice(1),
+  );
 }
 
 function client(key: string, token?: string) {

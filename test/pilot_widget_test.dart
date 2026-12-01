@@ -6,6 +6,7 @@ import 'package:ngobrol/backend.dart';
 import 'package:ngobrol/pilot_app.dart';
 import 'package:ngobrol/pilot_backend.dart';
 import 'package:ngobrol/pilot_graph.dart';
+import 'package:ngobrol/pilot_revision.dart';
 
 class _Pilot implements PilotBackend {
   final _accounts = StreamController<PilotAccount?>.broadcast();
@@ -20,6 +21,13 @@ class _Pilot implements PilotBackend {
   final _reviews = <String, PilotReview>{};
   final _versions = <int, PilotGraph>{};
   final _reviewRequests = <String>{};
+  bool supportsRevisions = false;
+  bool loseProposalResponse = false;
+  bool loseRevisionReviewResponse = false;
+  final proposalAttempts = <PilotRevisionRequest>[];
+  final revisionReviewAttempts = <PilotRevisionReviewRequest>[];
+  final _proposals = <String, PilotGraphRevision>{};
+  final _revisionReviewRequests = <String>{};
 
   @override
   PilotAccount? account;
@@ -55,6 +63,8 @@ class _Pilot implements PilotBackend {
       isSteward: account?.email == 'one@example.com',
       reviews: Map.of(_reviews),
       graph: _versions[_versions.length],
+      supportsRevisions: supportsRevisions,
+      revisions: _proposals.values.toList().reversed.toList(),
     ),
   );
 
@@ -172,6 +182,82 @@ class _Pilot implements PilotBackend {
   @override
   Future<PilotMapVersion> graphVersion(String topicId, int version) async =>
       (graph: _versions[version]!, sources: _posts);
+
+  @override
+  Future<PilotRevisionPage> revisions(String topicId, {String? before}) async =>
+      (proposals: const <PilotGraphRevision>[], sources: _posts);
+
+  @override
+  Future<void> proposeRevision(
+    String topicId,
+    PilotRevisionRequest request,
+  ) async {
+    proposalAttempts.add(request);
+    _proposals.putIfAbsent(
+      request.id,
+      () => PilotGraphRevision(
+        id: request.id,
+        authorId: account!.id,
+        request: request,
+        review: null,
+      ),
+    );
+    if (loseProposalResponse) {
+      loseProposalResponse = false;
+      throw TimeoutException('Simulated lost proposal response');
+    }
+  }
+
+  @override
+  Future<void> reviewRevision(
+    String topicId,
+    PilotRevisionReviewRequest request,
+  ) async {
+    revisionReviewAttempts.add(request);
+    if (!_revisionReviewRequests.add(request.id)) return;
+    final proposal = _proposals[request.proposalId]!;
+    final review = PilotReview(
+      proposalId: proposal.id,
+      reviewerId: account!.id,
+      baseVersion: request.baseVersion,
+      decision: request.decision,
+      rationale: request.rationale,
+      createdAt: DateTime(2026),
+    );
+    final reviewed = PilotGraphRevision(
+      id: proposal.id,
+      authorId: proposal.authorId,
+      request: proposal.request,
+      review: review,
+    );
+    _proposals[proposal.id] = reviewed;
+    if (request.decision == PilotReviewDecision.accept) {
+      final base = _versions[request.baseVersion]!;
+      final preview = switch (proposal.request.targetVersion) {
+        null => PilotRevisionPreview.edit(
+          base,
+          base.version,
+          proposal.request.operations,
+        ),
+        final target => PilotRevisionPreview.reverse(
+          base,
+          base.version,
+          _versions[target]!,
+        ),
+      };
+      _versions[base.version + 1] = PilotGraph(
+        version: base.version + 1,
+        review: review,
+        revision: reviewed,
+        factors: preview.factors,
+        links: preview.links,
+      );
+    }
+    if (loseRevisionReviewResponse) {
+      loseRevisionReviewResponse = false;
+      throw TimeoutException('Simulated lost proposal review response');
+    }
+  }
 }
 
 Future<void> _logIn(WidgetTester tester, String email) async {
@@ -218,6 +304,97 @@ Future<void> _confirmReview(WidgetTester tester, String action) async {
 }
 
 void main() {
+  testWidgets(
+    'Map proposal previews, retries and restores an older version at mobile width',
+    (tester) async {
+      final backend = _Pilot()
+        ..supportsRevisions = true
+        ..loseProposalResponse = true
+        ..loseRevisionReviewResponse = true;
+      await _openReview(tester, backend);
+      await _confirmReview(tester, 'Accept & publish');
+      await tester.tap(find.text('Living Map'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Suggest change'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Traffic volume'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Factor name'),
+        'School traffic',
+      );
+      await tester.tap(find.text('Queue edit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Proposal rationale'),
+        'Clarify which traffic we count',
+      );
+      final source = find.widgetWithText(
+        CheckboxListTile,
+        'More cars lengthen the queue.',
+      );
+      await tester.ensureVisible(source);
+      await tester.tap(source);
+      await tester.pumpAndSettle();
+      final preview = find.text('Preview changes');
+      await tester.ensureVisible(preview);
+      await tester.tap(preview);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Before\nTraffic volume'), findsWidgets);
+      expect(find.textContaining('After\nSchool traffic'), findsWidgets);
+      await tester.tap(find.text('Submit for review'));
+      await tester.pumpAndSettle();
+      expect(find.text('Living Map · Version 1'), findsOneWidget);
+      await tester.tap(find.text('Retry same proposal'));
+      await tester.pumpAndSettle();
+      expect(backend.proposalAttempts, hasLength(2));
+      expect(backend.proposalAttempts[0], backend.proposalAttempts[1]);
+
+      await tester.tap(
+        find.widgetWithText(ListTile, 'Clarify which traffic we count'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Author ID'), findsOneWidget);
+      await _confirmReview(tester, 'Accept & publish');
+      await tester.tap(find.text('Retry same proposal review'));
+      await tester.pumpAndSettle();
+      expect(backend.revisionReviewAttempts, hasLength(2));
+      expect(
+        backend.revisionReviewAttempts[0],
+        backend.revisionReviewAttempts[1],
+      );
+
+      await tester.tap(find.text('Living Map'));
+      await tester.pumpAndSettle();
+      expect(find.text('Living Map · Version 2'), findsOneWidget);
+      expect(find.text('Member revision'), findsOneWidget);
+      await tester.tap(find.text('Previous version'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reviewed AI draft'), findsOneWidget);
+      await tester.tap(find.text('Suggest restoring this version'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Proposal rationale'),
+        'Restore the earlier hypothesis',
+      );
+      await tester.ensureVisible(source);
+      await tester.tap(source);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(preview);
+      await tester.tap(preview);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Restore version 1. Later changes'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Submit for review'));
+      await tester.pumpAndSettle();
+      expect(backend.proposalAttempts.last.targetVersion, 1);
+      expect(backend.proposalAttempts.last.baseVersion, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('A feedback loop requires a closed directed path', () async {
     final backend = _Pilot();
     addTearDown(backend._accounts.close);

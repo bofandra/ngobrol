@@ -5,6 +5,8 @@ import 'game.dart' show contributionKinds, contributionLimit;
 import 'pilot_backend.dart';
 import 'pilot_graph.dart';
 import 'pilot_review.dart';
+import 'pilot_revision.dart';
+import 'pilot_revision_view.dart';
 import 'playtest_theme.dart';
 
 class PilotApp extends StatelessWidget {
@@ -305,6 +307,11 @@ class _RoomState extends State<_Room> {
   PilotReviewRequest? _reviewRetry;
   bool _reviewNeedsRefresh = false;
   PilotMapVersion? _history;
+  PilotRevisionRequest? _proposalRetry;
+  PilotRevisionReviewRequest? _revisionReviewRetry;
+  final _olderProposals = <PilotGraphRevision>[];
+  final _olderSources = <String, SharedPost>{};
+  bool _hasMoreProposals = false;
 
   String get _id => widget.topic.id;
 
@@ -337,6 +344,10 @@ class _RoomState extends State<_Room> {
           _reviewRetry = null;
           _reviewNeedsRefresh = false;
           _history = null;
+          _proposalRetry = null;
+          _revisionReviewRetry = null;
+          _olderProposals.clear();
+          _olderSources.clear();
         }
         _notice = error is PilotException ? error.message : failure;
       });
@@ -351,6 +362,25 @@ class _RoomState extends State<_Room> {
     final postIds = snapshot.posts.map((post) => post.id).toSet();
     setState(() {
       _discussion = snapshot;
+      _olderProposals.clear();
+      _olderSources.clear();
+      _hasMoreProposals = snapshot.review?.revisions.length == 20;
+      if (snapshot.review?.revisions.any(
+            (proposal) =>
+                proposal.request.id == _proposalRetry?.id &&
+                proposal.authorId == widget.backend.account?.id,
+          ) ??
+          false) {
+        _proposalRetry = null;
+      }
+      if (snapshot.review?.revisions.any(
+            (proposal) =>
+                proposal.id == _revisionReviewRetry?.proposalId &&
+                proposal.review != null,
+          ) ??
+          false) {
+        _revisionReviewRetry = null;
+      }
       _selected.retainAll(postIds);
       _reviewNeedsRefresh = false;
       if (snapshot.review?.reviews.containsKey(_reviewRetry?.draftId) ??
@@ -515,6 +545,190 @@ class _RoomState extends State<_Room> {
     if (mounted) setState(() => _history = history);
   }, 'Could not load this map version.');
 
+  Future<void> _suggestRevision(PilotGraph base, PilotGraph? target) async {
+    final request = await Navigator.push<PilotRevisionRequest>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PilotRevisionForm(
+          base: base,
+          target: target,
+          posts: _discussion!.posts,
+        ),
+      ),
+    );
+    if (mounted && request != null) await _submitRevision(request);
+  }
+
+  Future<void> _submitRevision(PilotRevisionRequest request) => _run(() async {
+    try {
+      await widget.backend.proposeRevision(_id, request);
+    } on PilotException catch (error) {
+      if (mounted)
+        setState(() {
+          _proposalRetry = null;
+          _reviewNeedsRefresh = error.refreshReview;
+        });
+      rethrow;
+    } catch (_) {
+      if (mounted) setState(() => _proposalRetry = request);
+      rethrow;
+    }
+    if (!mounted) return;
+    setState(() {
+      _proposalRetry = null;
+      _area = _RoomArea.review;
+      _notice = 'Map proposal submitted for review.';
+    });
+    await _refreshAfterRevision();
+  }, 'Could not confirm the proposal. Retry the same proposal or refresh.');
+
+  Future<void> _refreshAfterRevision() async {
+    try {
+      await _load();
+    } on PilotException {
+      rethrow;
+    } catch (_) {
+      if (mounted) setState(() => _reviewNeedsRefresh = true);
+      throw const PilotException(
+        'Change saved. Refresh to see the latest review and map.',
+      );
+    }
+  }
+
+  Future<void> _olderRevisions(PilotReviewState state) => _run(() async {
+    final before = _olderProposals.isEmpty
+        ? state.revisions.last.id
+        : _olderProposals.last.id;
+    final page = await widget.backend.revisions(_id, before: before);
+    if (mounted)
+      setState(() {
+        _olderProposals.addAll(page.proposals);
+        _olderSources.addAll(page.sources);
+        _hasMoreProposals = page.proposals.length == 20;
+      });
+  }, 'Could not load older map proposals.');
+
+  Future<void> _inspectRevision(
+    PilotGraphRevision proposal,
+    PilotDiscussion snapshot,
+  ) async {
+    final state = snapshot.review!;
+    final request = proposal.request;
+    ({PilotGraph base, PilotRevisionPreview preview})? details;
+    await _run(() async {
+      final base = state.version == request.baseVersion
+          ? state.graph!
+          : (await widget.backend.graphVersion(_id, request.baseVersion)).graph;
+      final preview = switch (request.targetVersion) {
+        null => PilotRevisionPreview.edit(
+          base,
+          base.version,
+          request.operations,
+        ),
+        final version => PilotRevisionPreview.reverse(
+          base,
+          base.version,
+          (await widget.backend.graphVersion(_id, version)).graph,
+        ),
+      };
+      details = (base: base, preview: preview);
+    }, 'Could not load the proposal and its map versions.');
+    if (!mounted || details == null) return;
+    final (:base, :preview) = details!;
+    final stale = state.version != request.baseVersion;
+    final decision = await showDialog<PilotReviewDecision>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Map proposal'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            PilotRevisionDiff(
+              base: base,
+              preview: preview,
+              rationale: request.rationale,
+              sourceIds: request.sourceIds,
+              sources: {...snapshot.sources, ..._olderSources},
+              authorId: proposal.authorId,
+            ),
+            if (proposal.review case final review?)
+              PilotReviewDetails(review)
+            else if (stale)
+              const Text(
+                'A newer version exists. Submit a new proposal against the latest version.',
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+          if (state.isSteward &&
+              !stale &&
+              proposal.review == null &&
+              _revisionReviewRetry == null &&
+              !_reviewNeedsRefresh)
+            for (final decision in PilotReviewDecision.values)
+              OutlinedButton(
+                onPressed: () => Navigator.pop(context, decision),
+                child: Text(
+                  decision == PilotReviewDecision.reject
+                      ? 'Reject proposal'
+                      : decision.action,
+                ),
+              ),
+        ],
+      ),
+    );
+    if (!mounted || decision == null) return;
+    final rationale = await showDialog<String>(
+      context: context,
+      builder: (_) => PilotReviewDialog(
+        decision: decision,
+        version: base.version,
+        isMapRevision: true,
+      ),
+    );
+    if (!mounted || rationale == null) return;
+    await _reviewRevision((
+      id: pilotRequestId(),
+      proposalId: proposal.id,
+      baseVersion: base.version,
+      decision: decision,
+      rationale: rationale,
+    ));
+  }
+
+  Future<void> _reviewRevision(PilotRevisionReviewRequest request) => _run(
+    () async {
+      try {
+        await widget.backend.reviewRevision(_id, request);
+      } on PilotException catch (error) {
+        if (mounted)
+          setState(() {
+            _revisionReviewRetry = null;
+            _reviewNeedsRefresh = error.refreshReview;
+          });
+        rethrow;
+      } catch (_) {
+        if (mounted) setState(() => _revisionReviewRetry = request);
+        rethrow;
+      }
+      if (!mounted) return;
+      setState(() {
+        _revisionReviewRetry = null;
+        _notice = request.decision == PilotReviewDecision.accept
+            ? 'Published map version ${request.baseVersion + 1}.'
+            : 'Proposal review saved.';
+      });
+      await _refreshAfterRevision();
+    },
+    'Could not confirm the review. Retry the same proposal review or refresh.',
+  );
+
   Widget _livingMap(PilotDiscussion snapshot) {
     final state = snapshot.review;
     final graph = _history?.graph ?? state?.graph;
@@ -537,6 +751,14 @@ class _RoomState extends State<_Room> {
       currentVersion: state.version,
       sources: _history?.sources ?? snapshot.sources,
       onVersion: _busy ? null : _openVersion,
+      onSuggest:
+          !_busy &&
+              state.supportsRevisions &&
+              !_reviewNeedsRefresh &&
+              _proposalRetry == null &&
+              state.graph != null
+          ? () => _suggestRevision(state.graph!, _history?.graph)
+          : null,
     );
   }
 
@@ -598,7 +820,19 @@ class _RoomState extends State<_Room> {
                     onPressed: _busy ? null : () => _submitReview(request),
                     child: const Text('Retry same review'),
                   ),
-              if (_area == _RoomArea.review && _reviewNeedsRefresh)
+              if (_area == _RoomArea.review)
+                if (_revisionReviewRetry case final request?)
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _reviewRevision(request),
+                    child: const Text('Retry same proposal review'),
+                  ),
+              if (_area == _RoomArea.map || _area == _RoomArea.review)
+                if (_proposalRetry case final request?)
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _submitRevision(request),
+                    child: const Text('Retry same proposal'),
+                  ),
+              if (_area != _RoomArea.talk && _reviewNeedsRefresh)
                 OutlinedButton(
                   onPressed: _busy ? null : _refresh,
                   child: const Text('Refresh & review'),
@@ -706,6 +940,39 @@ class _RoomState extends State<_Room> {
     key: const PageStorageKey('pilot-drafts'),
     padding: const EdgeInsets.all(16),
     children: [
+      if (snapshot.review case final state? when state.supportsRevisions)
+        if (state.revisions.isNotEmpty)
+          GamePanel(
+            child: ExpansionTile(
+              title: const Text('Map proposals'),
+              initiallyExpanded: true,
+              tilePadding: EdgeInsets.zero,
+              children: [
+                for (final proposal in [...state.revisions, ..._olderProposals])
+                  ListTile(
+                    title: Text(
+                      proposal.request.rationale,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      proposal.review?.decision.status ??
+                          (state.version == proposal.request.baseVersion
+                              ? 'Pending review'
+                              : 'Older base version'),
+                    ),
+                    onTap: _busy
+                        ? null
+                        : () => _inspectRevision(proposal, snapshot),
+                  ),
+                if (_hasMoreProposals)
+                  TextButton(
+                    onPressed: _busy ? null : () => _olderRevisions(state),
+                    child: const Text('Older map proposals'),
+                  ),
+              ],
+            ),
+          ),
       if (snapshot.drafts.isEmpty)
         const Text('Select discussion posts to request a draft.'),
       for (final draft in snapshot.drafts)

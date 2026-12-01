@@ -74,6 +74,10 @@ typedef PilotDiscussion = ({
   PilotReviewState? review,
 });
 typedef PilotMapVersion = ({PilotGraph graph, Map<String, SharedPost> sources});
+typedef PilotRevisionPage = ({
+  List<PilotGraphRevision> proposals,
+  Map<String, SharedPost> sources,
+});
 
 class PilotException implements Exception {
   const PilotException(
@@ -98,6 +102,12 @@ abstract interface class PilotBackend {
   Future<PilotDraftStatus> draft(String topicId, PilotDraftRequest request);
   Future<void> reviewDraft(String topicId, PilotReviewRequest request);
   Future<PilotMapVersion> graphVersion(String topicId, int version);
+  Future<PilotRevisionPage> revisions(String topicId, {String? before});
+  Future<void> proposeRevision(String topicId, PilotRevisionRequest request);
+  Future<void> reviewRevision(
+    String topicId,
+    PilotRevisionReviewRequest request,
+  );
 }
 
 class SupabasePilotBackend implements PilotBackend {
@@ -207,6 +217,8 @@ class SupabasePilotBackend implements PilotBackend {
     final review = await _reviewState(topicId, drafts);
     await _loadSources(topicId, userId, sources, [
       for (final draft in drafts) ...draft.request.sources,
+      for (final proposal in review?.revisions ?? const <PilotGraphRevision>[])
+        ...proposal.request.sourceIds,
       ...?review?.graph?.sourceIds,
     ]);
     return (posts: posts, drafts: drafts, sources: sources, review: review);
@@ -230,7 +242,12 @@ class SupabasePilotBackend implements PilotBackend {
           accessLost: true,
         );
       }
-      return PilotReviewState.fromRow(row);
+      return PilotReviewState.fromRow(
+        row,
+        revisions: row['supports_revisions'] == true
+            ? await _revisions(topicId)
+            : const [],
+      );
     } on PostgrestException catch (error) {
       // Older pilot installations can still use Talk and inspect AI drafts.
       if (error.code == 'PGRST202') return null;
@@ -262,12 +279,21 @@ class SupabasePilotBackend implements PilotBackend {
   @override
   Future<PilotMapVersion> graphVersion(String topicId, int version) async {
     final userId = account?.id;
-    final row = await client
-        .from('pilot_graph_versions')
-        .select('version,factors,links,review:pilot_draft_reviews!inner(*)')
-        .eq('topic_id', topicId)
-        .eq('version', version)
-        .maybeSingle();
+    Map<String, dynamic>? row;
+    try {
+      row = await client.rpc<Map<String, dynamic>?>(
+        'read_pilot_graph_version',
+        params: {'p_topic_id': topicId, 'p_version': version},
+      );
+    } on PostgrestException catch (error) {
+      if (error.code != 'PGRST202') rethrow;
+      row = await client
+          .from('pilot_graph_versions')
+          .select('version,factors,links,review:pilot_draft_reviews!inner(*)')
+          .eq('topic_id', topicId)
+          .eq('version', version)
+          .maybeSingle();
+    }
     if (row == null) {
       throw const PilotException('This map version is unavailable.');
     }
@@ -275,6 +301,85 @@ class SupabasePilotBackend implements PilotBackend {
     final sources = <String, SharedPost>{};
     await _loadSources(topicId, userId, sources, graph.sourceIds);
     return (graph: graph, sources: sources);
+  }
+
+  Future<List<PilotGraphRevision>> _revisions(
+    String topicId, {
+    String? before,
+  }) async {
+    final rows = await client.rpc<List<dynamic>>(
+      'read_pilot_revisions',
+      params: {'p_topic_id': topicId, 'p_before': before},
+    );
+    return rows.cast<Map>().map(PilotGraphRevision.fromRow).toList();
+  }
+
+  @override
+  Future<PilotRevisionPage> revisions(String topicId, {String? before}) async {
+    final proposals = await _revisions(topicId, before: before);
+    final sources = <String, SharedPost>{};
+    await _loadSources(topicId, account?.id, sources, [
+      for (final proposal in proposals) ...proposal.request.sourceIds,
+    ]);
+    return (proposals: proposals, sources: sources);
+  }
+
+  @override
+  Future<void> proposeRevision(String topicId, PilotRevisionRequest request) =>
+      _writeRevision('create_pilot_revision', {
+        'p_topic_id': topicId,
+        'p_request_id': request.id,
+        'p_base_version': request.baseVersion,
+        'p_kind': request.targetVersion == null ? 'edit' : 'reverse',
+        'p_operations': request.targetVersion == null
+            ? request.operations.map((operation) => operation.toJson()).toList()
+            : null,
+        'p_target_version': request.targetVersion,
+        'p_rationale': request.rationale,
+        'p_source_post_ids': request.sourceIds,
+      });
+
+  @override
+  Future<void> reviewRevision(
+    String topicId,
+    PilotRevisionReviewRequest request,
+  ) => _writeRevision('review_pilot_revision', {
+    'p_topic_id': topicId,
+    'p_proposal_id': request.proposalId,
+    'p_request_id': request.id,
+    'p_base_version': request.baseVersion,
+    'p_decision': request.decision.value,
+    'p_rationale': request.rationale,
+  });
+
+  Future<void> _writeRevision(String rpc, Map<String, dynamic> params) async {
+    try {
+      await client.rpc<Map<String, dynamic>>(rpc, params: params);
+    } on PostgrestException catch (error) {
+      if (error.code == '42501' || error.code == 'PT409') {
+        throw PilotException(switch (error.message) {
+          'stale_graph_version' =>
+            'The map changed. Refresh and start a new proposal against the latest version.',
+          'revision_already_reviewed' =>
+            'A review is already saved for this proposal.',
+          'revision_request_conflict' || 'review_request_conflict' =>
+            'This request ID belongs to a different change.',
+          _ => 'Your topic or review access changed. Refresh this topic.',
+        }, refreshReview: true);
+      }
+      if (error.code == 'PT422') {
+        throw PilotException(switch (error.message) {
+          'factor_label_conflict' => 'Choose distinct factor names.',
+          'revision_sources_unavailable' =>
+            'Select up to six available source posts from this topic.',
+          'incident_links_require_removal' =>
+            'Include every relationship connected to the removed factor.',
+          'empty_revision' => 'Choose a change that affects the map.',
+          _ => 'The proposal or review could not be validated.',
+        });
+      }
+      rethrow;
+    }
   }
 
   @override

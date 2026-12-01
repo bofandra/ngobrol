@@ -65,7 +65,9 @@ class PilotReviewDetails extends StatelessWidget {
     final date = localizations.formatMediumDate(time);
     final hour = localizations.formatTimeOfDay(TimeOfDay.fromDateTime(time));
     return ExpansionTile(
-      key: PageStorageKey('review-record-${review.draftId}'),
+      key: PageStorageKey(
+        'review-record-${review.draftId ?? review.proposalId}',
+      ),
       tilePadding: EdgeInsets.zero,
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       childrenPadding: const EdgeInsets.only(bottom: 8),
@@ -74,7 +76,8 @@ class PilotReviewDetails extends StatelessWidget {
       children: [
         Text('Reviewed $date at $hour · Base version ${review.baseVersion}'),
         Text('Steward ID ${review.reviewerId}'),
-        Text('Draft ID ${review.draftId}'),
+        if (review.draftId case final id?) Text('Draft ID $id'),
+        if (review.proposalId case final id?) Text('Proposal ID $id'),
       ],
     );
   }
@@ -85,10 +88,12 @@ class PilotReviewDialog extends StatefulWidget {
     super.key,
     required this.decision,
     required this.version,
+    this.isMapRevision = false,
   });
 
   final PilotReviewDecision decision;
   final int version;
+  final bool isMapRevision;
 
   @override
   State<PilotReviewDialog> createState() => _PilotReviewDialogState();
@@ -116,11 +121,15 @@ class _PilotReviewDialogState extends State<PilotReviewDialog> {
         children: [
           Text(switch (widget.decision) {
             PilotReviewDecision.accept =>
-              'Add these hypotheses to the map as version ${widget.version + 1}.',
+              widget.isMapRevision
+                  ? 'Publish the proposed map as version ${widget.version + 1}.'
+                  : 'Add these hypotheses to the map as version ${widget.version + 1}.',
             PilotReviewDecision.reject =>
               'Record a rejection and rationale against version ${widget.version}.',
             PilotReviewDecision.requestRevision =>
-              'Record what needs to change before a new draft can be reviewed.',
+              widget.isMapRevision
+                  ? 'Record what should change in a new proposal.'
+                  : 'Record what needs to change before a new draft can be reviewed.',
           }),
           const SizedBox(height: 12),
           TextFormField(
@@ -163,12 +172,14 @@ class PilotLivingMap extends StatelessWidget {
     required this.currentVersion,
     required this.sources,
     required this.onVersion,
+    this.onSuggest,
   });
 
   final PilotGraph graph;
   final int currentVersion;
   final Map<String, SharedPost> sources;
   final ValueChanged<int>? onVersion;
+  final VoidCallback? onSuggest;
 
   @override
   Widget build(BuildContext context) {
@@ -193,7 +204,32 @@ class PilotLivingMap extends StatelessWidget {
                     : 'Causal map · No feedback loop yet',
                 style: const TextStyle(color: teal),
               ),
+              if (graph.revision case final revision?) ...[
+                Text(
+                  revision.request.targetVersion == null
+                      ? 'Member revision'
+                      : 'Restored version ${revision.request.targetVersion}',
+                  style: const TextStyle(color: sky),
+                ),
+                Text(revision.request.rationale),
+                Text(
+                  'Author ID ${revision.authorId}',
+                  style: const TextStyle(color: textMuted),
+                ),
+                for (final (index, id) in revision.request.sourceIds.indexed)
+                  PilotSource(id: id, post: sources[id], index: index + 1),
+              ] else
+                const Text('Reviewed AI draft', style: TextStyle(color: sky)),
               PilotReviewDetails(graph.review),
+              if (onSuggest != null)
+                OutlinedButton(
+                  onPressed: onSuggest,
+                  child: Text(
+                    graph.version == currentVersion
+                        ? 'Suggest change'
+                        : 'Suggest restoring this version',
+                  ),
+                ),
               if (currentVersion > 1)
                 Wrap(
                   spacing: 8,
