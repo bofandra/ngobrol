@@ -1,6 +1,6 @@
 # Codex continuation — start here
 
-Snapshot for 2026-11-29. The local source checkpoint is `5ace8c5` on `feat/flutter-demo`. The branch continues [draft PR #1](https://github.com/bofandra/ngobrol/pull/1). Check the actual branch head and latest handover before editing.
+Snapshot for 2026-12-02. `feat/flutter-demo` combines the graph revision preview and Android offline release candidate in [draft PR #1](https://github.com/bofandra/ngobrol/pull/1). Check the actual branch head and latest handover before editing.
 
 ## Read in order
 1. [AGENTS.md](../AGENTS.md) — operating rules and non-negotiable product principles.
@@ -21,13 +21,12 @@ Keep the experience approachable: a question about a hermit crab's home or choos
 - Hosted invite-only Supabase pilot and private Hugging Face AI Space have been smoke-tested using synthetic data. The deployed function produces pending drafts with source post IDs, not canonical maps.
 - Flutter pilot can sign in, read invited topics, send durable posts, select sources and request/view AI drafts. Refresh is manual.
 - Local graph review adds steward decisions, immutable map versions, source provenance, and history in Living Map. The hosted pilot is still on its earlier migration.
-- Flutter 3.35.2 and Dart 3.9.0 passed locked dependency resolution, analysis, 14 tests, and offline and pilot no-CDN web builds. Two local Supabase Auth accounts passed the graph review integration tests.
-- The remote run for `01cd38e` passed. The local graph review commits have local verification.
+- The merged branch passed locked dependency resolution, analysis, 20 tests, and the no-CDN web build on Flutter 3.35.2 and Dart 3.9.0. This includes the graph revision preview for canonical edits and reversals. Two local Supabase Auth accounts passed the earlier graph review integration tests.
 - No public hosted preview or unrestricted multiplayer launch is established. Preserve separate offline and invite-only modes.
 - The owner is holding the first public Google Play release for public multiplayer. See the [Android candidate and release status](HANDOVER.md#google-play-offline-release-candidate).
 
 ## Next implementation task
-Implement explicit graph revision proposals that refer to canonical factor and link IDs. A steward should be able to review a precise edit or reversal and publish it as a new immutable version with the same expected-base and provenance guarantees. Follow FR13 and the [handover](HANDOVER.md#human-review-and-graph-publication). Use synthetic fixtures locally. Hosted changes need owner approval.
+Implement the local migration for graph revision proposals that refer to canonical factor and link IDs. A steward can review an edit or reversal and publish a new immutable version with the same expected-base and provenance guarantees. Follow FR13 and the [revision and reversal contract](NEXT_SLICE_GRAPH_REVISION.md). Use synthetic fixtures locally. Hosted changes need owner approval.
 
 ## Copy-paste task for Codex
 > Read AGENTS.md, docs/CODEX_START.md and docs/HANDOVER.md. Inspect the latest feat/flutter-demo branch and draft PR #1. Continue the next unfinished vertical slice, which is explicit map revision and reversal at this checkpoint. Use the PRD and handover as acceptance guidance. Preserve offline playtest behavior, invite isolation, and source provenance. Run the local backend and Flutter checks, report exact results, update the handover and decision log, and leave the branch unmerged. Do not deploy or expose secrets. Reconcile the next step with any newer commits.
