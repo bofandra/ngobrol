@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Document ID | NGB-PLAN-PBR-001 |
-| Version | 1.3 (local NGB-021 checkpoint, release gates proposed) |
+| Version | 1.4 (local NGB-022 checkpoint, release gates proposed) |
 | Baseline | 2026-12-02, main at `65d5f46c3713f40e1084128a1efa247ce62b2074` |
 | Current stage | Playable offline demo + invite-only multiplayer alpha |
 | Target | Safe, self-service, durable public beta on Web and Android |
@@ -35,9 +35,10 @@ Work started from merged plan commit `7c35534` on `codex/public-beta-readiness`.
 | NGB-010–014 | Implemented for the local invite-only pilot | Player proposals, steward review, restoration, and history. Tests cover authorization, stale versions and a concurrent AI/human publication. Hosted rollout needs a separate decision. |
 | NGB-020 | Implemented locally | Shared Discover and Profile navigation, Talk and Living Map tabs, mode labels, and a topic and contribution contract. Pilot Profile manages sign-out. See the [S2 handover](HANDOVER.md#public-beta-s2-shared-app-shell). |
 | NGB-021 | Implemented for the local invite-only pilot | Verified email and live session checks, revoked access denial, and email-code recovery. Recovery stays gated until the server configuration and template are applied. See the [session handover](HANDOVER.md#public-beta-s2-session-and-recovery). |
+| NGB-022 | Implemented for the local invite-only pilot | Private nickname and preset avatar, English and Indonesian onboarding, and versioned acknowledgement of the draft pilot notice. Hosted activation and final terms still require owner approval. See the [onboarding handover](HANDOVER.md#public-beta-s2-profile-and-onboarding). |
 | G1–G9 | Open | S1 supplies local graph evidence for G3. Identity, durable multiplayer, rewards, safety/privacy, operations and distribution gates still require evidence. |
 
-The next S2 work package is NGB-022, Profile and onboarding. Follow the safety and retention design in S5 before opening registration or collecting real player discussions.
+The next S2 work package is NGB-023, topic creation and initial membership. Follow the safety and retention design in S5 before opening registration or collecting real player discussions.
 
 ## 2. Evidence and baseline gaps
 
@@ -400,7 +401,7 @@ Provide separate server-enforced switches for signup, topic creation, posting, A
 
 ## 12. Immediate next actions
 
-1. Continue **NGB-022** with invite-only membership and the [environment and privacy design](PUBLIC_BETA_RELEASE_EVIDENCE.md#carry-forward).
+1. Continue **NGB-023** with invite-only membership and the [environment and privacy design](PUBLIC_BETA_RELEASE_EVIDENCE.md#carry-forward).
 2. Verify the backend workflow on the candidate PR and review environment controls, branch protection and release approvals with the owner.
 3. Detail S5 moderation and retention alongside S2 authorization. Keep public signup disabled through implementation and staging verification.
 

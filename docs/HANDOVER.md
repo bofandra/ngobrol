@@ -1,6 +1,6 @@
 # Ngobrol project handover
 
-Updated 2026-12-02. [PR #1](https://github.com/bofandra/ngobrol/pull/1) merged the Flutter demo and [PR #2](https://github.com/bofandra/ngobrol/pull/2) merged the public beta plan. The local S0/S1 and NGB-020–021 checkpoints are on `codex/public-beta-readiness`.
+Updated 2026-12-02. [PR #1](https://github.com/bofandra/ngobrol/pull/1) merged the Flutter demo and [PR #2](https://github.com/bofandra/ngobrol/pull/2) merged the public beta plan. The local S0/S1 and NGB-020–022 checkpoints are on `codex/public-beta-readiness`.
 
 ## Start here
 
@@ -165,6 +165,17 @@ NGB-021 code checkpoint `a3de20f` on `codex/public-beta-readiness`.
 - A separate GoTrue fixture rejected login before the invited email was confirmed. With a 45-second test token, Auth rejected the expired token and a refresh restored active pilot access.
 - Chrome at 390 × 844 used GoTrue and a disposable SMTP capture with the checked-in template. It recovered an invited synthetic account, signed in with the new password, found no persisted pilot session token, and closed an open room after server-side revocation. Chrome also passed the offline walkthrough at 360 × 800 and 1280 × 900 with external requests blocked. Hosted SMTP and the GitHub-hosted workflow remain unverified. See the [local setup](../supabase/README.md#verify-session-and-recover-an-account).
 
+## Public beta S2 profile and onboarding
+
+NGB-022 code checkpoint `16ff101` on `codex/public-beta-readiness`.
+
+- Invited players choose a nickname, one of three preset avatars, and English or Indonesian. The first-use form explains Talk and Living Map and asks players to acknowledge the current draft privacy notice and rules before entering Discover. Profile provides editing and lets players reopen the notice and guide. The language preference localizes onboarding, Profile, and primary navigation. Older review and recovery views still contain English strings.
+- Migration `20261202004030` adds `pilot_profiles`. SQL validates nicknames, supported languages, avatar IDs, and the current notice version. RLS exposes only the caller's profile. The RPC records acknowledgement timestamps on the server and preserves them on retries and preference edits. Auth email stays out of the profile table and display.
+- The `NGOBROL_ENABLE_PILOT_ONBOARDING` build flag defaults off. The UI acknowledgement is for synthetic local testing, and public terms, retention and data collection gates remain in S5. The migration and option have not been rolled out to the hosted pilot.
+- Flutter 3.35.2 and Dart 3.9.0 passed locked resolution, analysis, all 26 tests, and the no-CDN offline and onboarding-enabled pilot Web builds. Tests cover missing acknowledgement, invalid aliases, language restoration after sign-in, and an obsolete notice version. Both builds retained the Cupertino icon diagnostic. No Android package was built.
+- PostgreSQL 17.12 policy SQL, CLI lint and advisors, and both Deno tests passed. Two real local Auth accounts verified concurrent replay, validation, profile isolation, restricted timestamps, and denial under recovery and revoked sessions.
+- Chrome at 390 × 844 used a real local invited account. It switched from English to Indonesian during setup, required acknowledgement, opened Discover, edited the profile, and restored the saved language and nickname after sign-out and sign-in. The offline walkthrough also passed at 360 × 800 and 1280 × 900. Browser tests blocked external requests.
+
 ### Next task
 
-Begin NGB-022, Profile and onboarding for invited players. Public beta remains **NO-GO** while self-service access, moderation, retention, operations and distribution gates remain open.
+Begin NGB-023, topic creation and initial membership for eligible invited accounts. Keep signup disabled and use synthetic data. Public beta remains **NO-GO** while access, moderation, retention, operations and distribution gates remain open.

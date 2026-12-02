@@ -16,6 +16,14 @@ Use the normal local Supabase start, including Mailpit, and an invited synthetic
 
 Keep the recovery flag off for the older hosted pilot. Before enabling hosted recovery, obtain approval, apply the session migration, configure and verify the email template and delivery, and keep public signup disabled. A recovery-enabled app requires the session RPC. With recovery disabled, the client can verify against the earlier hosted Auth API until the migration is approved.
 
+## Profile and onboarding
+
+Migration `20261202004030` adds `GET /rest/v1/pilot_profiles` for the caller's own profile and `POST /rest/v1/rpc/save_pilot_profile`. Send `p_display_name`, `p_avatar` (`wave`, `leaf`, or `train`), `p_language` (`en` or `id`), and the current `p_notice_version` (`pilot-synthetic-v1`). Use a nickname of 2–32 letters, numbers, spaces, apostrophes, or hyphens, with at least one letter. Begin and end the nickname with a letter or number. Email addresses are rejected.
+
+The RPC derives ownership from the live Auth session. It records the acknowledgement time at first save or after a version change. Editing or retrying with the same version preserves that time. HTTP 409 indicates an obsolete notice version and HTTP 422 indicates invalid profile fields. The database exposes profile reads only to the owner and accepts profile changes only through the RPC.
+
+Build with `--dart-define=NGOBROL_ENABLE_PILOT_ONBOARDING=true` for local synthetic tests. The app prompts for the current pilot notice on first use and after a version change. The build flag defaults off for the older hosted pilot. The current notice and rules are a draft for synthetic testing. Owner-approved terms, retention practices, and server-enforced release gates for real user data belong to S5.
+
 ## Post and request a draft
 
 Send the project publishable key in `apikey` and the player's Auth access token in `Authorization: Bearer …`.
@@ -58,7 +66,7 @@ The Flutter pilot checks `supports_revisions` from `read_pilot_graph_review`. It
 
 ## Verify locally
 
-The integration test signs in with two disposable Auth accounts. It creates and removes its own synthetic fixtures in the loopback stack and verifies topic isolation, stable review retries, competing publishes, malformed drafts, map history, password recovery and revoked sessions. With `NGOBROL_HF_READ_TOKEN` present, it calls the live Space with synthetic posts. Otherwise it uses a deterministic model response. The review tests use persisted drafts and run independently of inference.
+The integration test signs in with two disposable Auth accounts. It creates and removes its own synthetic fixtures in the loopback stack and verifies topic isolation, stable review retries, competing publishes, malformed drafts, map history, password recovery, revoked sessions, and profile isolation and acknowledgement retries. With `NGOBROL_HF_READ_TOKEN` present, it calls the live Space with synthetic posts. Otherwise it uses a deterministic model response. The review tests use persisted drafts and run independently of inference.
 
 ```sh
 python3 - <<'PY'

@@ -76,6 +76,8 @@ flutter run -d chrome \
 
 Pilot sessions use memory on Web and Android. Reloading the browser or restarting the app requires another sign-in. For local recovery with synthetic accounts, follow the [email-code setup](supabase/README.md#verify-session-and-recover-an-account). Public signup stays disabled.
 
+For local Profile and onboarding tests, apply the [pilot profile migration](supabase/README.md#profile-and-onboarding) and add `--dart-define=NGOBROL_ENABLE_PILOT_ONBOARDING=true`. Use synthetic accounts. The pilot notice and tutorial can be reopened from **Profile**.
+
 Find invited topics in **Discover** and use **Profile** to sign out. Open a topic, send a contribution, and select up to six posts for **Request AI draft**. Under **Review**, expand a source to read the original post. The graph review migration enables steward decisions with a rationale and lets members browse committed versions in **Living Map**. Use **Refresh topic** to see other members' latest posts, drafts, and published changes. When a request times out, use the same contribution, sources, or **Retry same review** while the topic stays open.
 
 For a local release preview, build with the same defines and serve the result on loopback.

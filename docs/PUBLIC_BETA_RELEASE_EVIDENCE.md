@@ -35,6 +35,6 @@ Proposed GitHub controls require reviewed PRs and successful **Flutter Web playt
 
 ## Carry forward
 
-For S2, continue with Profile and onboarding under the existing invite-only membership model. The shared shell, session verification and recovery are verified locally. Scope signup, discoverability and membership transitions before enabling them. Decide authenticated discovery and join behavior with the owner before marking G1 complete.
+For S2, continue with topic creation and initial membership under the existing invite-only model. The shared shell, session verification, recovery and Profile are verified locally. Scope signup, discoverability and membership transitions before enabling them. Decide authenticated discovery and join behavior with the owner before marking G1 complete.
 
 For S5, map what account and post deletion must preserve across proposals, reviews, source references and graph versions. Define tombstone and source-redaction behavior alongside moderator permissions and confidential reporting. Retention periods, audience eligibility and moderator coverage still need approval.
