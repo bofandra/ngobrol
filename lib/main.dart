@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app_shell.dart';
 import 'backend.dart';
+import 'discussion.dart';
 import 'game.dart';
 import 'living_map.dart';
 import 'pilot_app.dart';
@@ -51,10 +53,7 @@ class NgobrolApp extends StatelessWidget {
   final bool offlineRelease;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    title: 'ngobrol.',
-    theme: playtestTheme(),
+  Widget build(BuildContext context) => NgobrolMaterialApp(
     home: _GameHome(
       backend: backend,
       connectionError: connectionError,
@@ -81,7 +80,10 @@ class _GameHome extends StatefulWidget {
 class _GameHomeState extends State<_GameHome> {
   late final _session = GameSession(widget.backend);
   final _search = TextEditingController();
-  int _tab = 0;
+  var _destination = HomeDestination.discover;
+
+  PlayMode get _mode =>
+      widget.backend == null ? PlayMode.offline : PlayMode.sandbox;
 
   @override
   void dispose() {
@@ -113,45 +115,14 @@ class _GameHomeState extends State<_GameHome> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _session,
-    builder: (context, _) => Scaffold(
-      appBar: AppBar(
-        title: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.forum_rounded, color: teal, size: 25),
-            SizedBox(width: 8),
-            Text('ngobrol.', style: TextStyle(fontSize: 27, letterSpacing: -1)),
-          ],
-        ),
-      ),
-      body: SafeArea(
-        bottom: false,
-        child: PlaytestFrame(
-          child: _tab == 0 ? _discover(context) : _profile(context),
-        ),
-      ),
-      bottomNavigationBar: Align(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 740),
-          child: NavigationBar(
-            selectedIndex: _tab,
-            onDestinationSelected: (value) => setState(() => _tab = value),
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.explore_outlined),
-                selectedIcon: Icon(Icons.explore, color: teal),
-                label: 'Discover',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.person_outline),
-                selectedIcon: Icon(Icons.person, color: teal),
-                label: 'Profile',
-              ),
-            ],
-          ),
-        ),
-      ),
+    builder: (context, _) => NgobrolHome(
+      mode: _mode,
+      destination: _destination,
+      onDestinationChanged: (value) => setState(() => _destination = value),
+      child: switch (_destination) {
+        HomeDestination.discover => _discover(context),
+        HomeDestination.profile => _profile(context),
+      },
     ),
   );
 
@@ -169,14 +140,14 @@ class _GameHomeState extends State<_GameHome> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             children: [
               _ProgressCard(session: _session),
-              if (widget.offlineRelease)
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Offline playtest · Progress resets when the app restarts.',
-                    style: TextStyle(color: textMuted),
-                  ),
-                ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(switch (_mode) {
+                  PlayMode.sandbox =>
+                    'Shared sandbox topics sync posts. XP and map changes reset when the app restarts.',
+                  _ => 'Progress resets when the app restarts.',
+                }, style: const TextStyle(color: textMuted)),
+              ),
               if (widget.connectionError != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
@@ -448,7 +419,7 @@ class _TopicRoom extends StatefulWidget {
 class _TopicRoomState extends State<_TopicRoom> {
   late final _composer = TextEditingController(text: widget.topic.draft);
   final _feedScroll = ScrollController();
-  int _tab = 0;
+  var _destination = RoomDestination.talk;
   String? _composerError;
 
   Topic get _topic => widget.topic;
@@ -465,17 +436,17 @@ class _TopicRoomState extends State<_TopicRoom> {
   Future<void> _send() async {
     if (_topic.sending) return;
     final body = _composer.text.trim();
-    final error = body.isEmpty
-        ? 'Write a contribution first.'
-        : body.runes.length > contributionLimit
-        ? 'Use 2,000 characters or fewer.'
-        : null;
+    final error = switch (contributionIssue(body)) {
+      ContributionIssue.empty => 'Write a contribution first.',
+      ContributionIssue.tooLong => 'Use 2,000 characters or fewer.',
+      null => null,
+    };
     setState(() => _composerError = error);
     if (error != null) return;
 
     _composer.clear();
     await _session.send(_topic, body);
-    if (!mounted || _tab != 0) return;
+    if (!mounted || _destination != RoomDestination.talk) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_feedScroll.hasClients) {
         _feedScroll.animateTo(
@@ -491,8 +462,9 @@ class _TopicRoomState extends State<_TopicRoom> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _session,
     builder: (context, _) => Scaffold(
-      appBar: AppBar(
-        title: const Text('Discussion'),
+      appBar: ngobrolAppBar(
+        mode: _shared ? PlayMode.sandbox : PlayMode.offline,
+        title: 'Discussion',
         actions: [
           if (_shared)
             IconButton(
@@ -521,7 +493,7 @@ class _TopicRoomState extends State<_TopicRoom> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (!compact && _tab == 0)
+                        if (!compact && _destination == RoomDestination.talk)
                           ClipRRect(
                             borderRadius: BorderRadius.circular(18),
                             child: SizedBox(
@@ -551,18 +523,11 @@ class _TopicRoomState extends State<_TopicRoom> {
                             ),
                           ),
                         const SizedBox(height: 5),
-                        SegmentedButton<int>(
-                          segments: const [
-                            ButtonSegment(value: 0, label: Text('Talk')),
-                            ButtonSegment(value: 1, label: Text('Map')),
-                            ButtonSegment(value: 2, label: Text('Insights')),
-                          ],
-                          showSelectedIcon: false,
-                          selected: {_tab},
-                          onSelectionChanged: (tabs) {
-                            FocusManager.instance.primaryFocus?.unfocus();
-                            setState(() => _tab = tabs.single);
-                          },
+                        TopicNavigation(
+                          selected: _destination,
+                          onChanged: (value) =>
+                              setState(() => _destination = value),
+                          detailsLabel: 'Insights',
                         ),
                       ],
                     ),
@@ -581,10 +546,13 @@ class _TopicRoomState extends State<_TopicRoom> {
                       ),
                     ),
                   Expanded(
-                    child: switch (_tab) {
-                      0 => _talk(),
-                      1 => LivingMap(topic: _topic, session: _session),
-                      _ => _insights(),
+                    child: switch (_destination) {
+                      RoomDestination.talk => _talk(),
+                      RoomDestination.map => LivingMap(
+                        topic: _topic,
+                        session: _session,
+                      ),
+                      RoomDestination.details => _insights(),
                     },
                   ),
                 ],

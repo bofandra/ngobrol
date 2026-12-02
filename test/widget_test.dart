@@ -26,8 +26,10 @@ void main() {
     (tester) async {
       await tester.pumpWidget(const NgobrolApp(offlineRelease: true));
       expect(find.textContaining('Progress resets'), findsOneWidget);
+      expect(find.text('Offline playtest'), findsOneWidget);
       await tester.tap(find.text('Profile'));
       await tester.pumpAndSettle();
+      expect(find.text('Offline playtest'), findsOneWidget);
       await tester.tap(find.text('Privacy policy'));
       await tester.pumpAndSettle();
       expect(find.text('Ngobrol privacy policy'), findsOneWidget);
@@ -149,7 +151,7 @@ void main() {
     (tester) async {
       await atMobileSize(tester);
       await openShell(tester);
-      await tester.tap(find.text('Map'));
+      await tester.tap(find.text('Living Map'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('List (5)'));
       await tester.pumpAndSettle();

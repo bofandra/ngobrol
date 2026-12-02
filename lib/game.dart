@@ -3,14 +3,12 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'backend.dart';
+import 'discussion.dart';
 
-const contributionKinds = ['Question', 'Answer', 'Suggestion'];
-const contributionLimit = 2000;
-
-class Topic {
+class Topic extends DiscussionTopic {
   Topic({
-    required this.id,
-    required this.title,
+    required super.id,
+    required super.title,
     required this.category,
     required this.context,
     this.art,
@@ -19,8 +17,6 @@ class Topic {
     this.links = const [],
   });
 
-  final String id;
-  final String title;
   final String category;
   final String context;
   final String? art;
@@ -169,9 +165,7 @@ class GameSession extends ChangeNotifier {
   }
 
   Future<void> send(Topic topic, String body) async {
-    if (topic.sending ||
-        body.isEmpty ||
-        body.runes.length > contributionLimit) {
+    if (topic.sending || contributionIssue(body) != null) {
       return;
     }
 

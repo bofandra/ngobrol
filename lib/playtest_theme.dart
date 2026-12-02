@@ -15,6 +15,8 @@ const darkInk = Color(0xff09242c);
 
 ThemeData playtestTheme() => ThemeData(
   brightness: Brightness.dark,
+  visualDensity: VisualDensity.standard,
+  materialTapTargetSize: MaterialTapTargetSize.padded,
   fontFamily: playtestFont,
   fontFamilyFallback: playtestFontFallbacks,
   scaffoldBackgroundColor: night,
@@ -76,13 +78,15 @@ ThemeData playtestTheme() => ThemeData(
 );
 
 class PlaytestFrame extends StatelessWidget {
-  const PlaytestFrame({required this.child, super.key});
+  const PlaytestFrame({required this.child, this.heightFactor, super.key});
 
   final Widget child;
+  final double? heightFactor;
 
   @override
   Widget build(BuildContext context) => Align(
     alignment: Alignment.topCenter,
+    heightFactor: heightFactor,
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 740),
       child: child,

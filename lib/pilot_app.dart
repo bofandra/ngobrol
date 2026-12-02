@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'app_shell.dart';
 import 'backend.dart';
-import 'game.dart' show contributionKinds, contributionLimit;
+import 'discussion.dart';
 import 'pilot_backend.dart';
 import 'pilot_graph.dart';
 import 'pilot_review.dart';
@@ -17,29 +18,30 @@ class PilotApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pilot = backend;
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'Ngobrol Pilot',
-      theme: playtestTheme().copyWith(
-        visualDensity: VisualDensity.standard,
-        materialTapTargetSize: MaterialTapTargetSize.padded,
-      ),
-      home: pilot == null
-          ? const Scaffold(
-              body: Center(
-                child: Text('Configure Supabase to open the pilot.'),
-              ),
-            )
-          : StreamBuilder<PilotAccount?>(
-              stream: pilot.accounts,
-              initialData: pilot.account,
-              builder: (context, snapshot) {
-                final account = snapshot.data;
-                return account == null
-                    ? _SignIn(backend: pilot)
-                    : _Topics(key: ValueKey(account.id), backend: pilot);
-              },
-            ),
+    if (pilot == null) {
+      return NgobrolMaterialApp(
+        home: Scaffold(
+          appBar: ngobrolAppBar(mode: PlayMode.pilot),
+          body: const Center(
+            child: Text('Configure Supabase to open the pilot.'),
+          ),
+        ),
+      );
+    }
+    return StreamBuilder<PilotAccount?>(
+      stream: pilot.accounts,
+      initialData: pilot.account,
+      builder: (context, snapshot) {
+        final account = snapshot.data;
+        // The navigator belongs to the account so open topic routes and
+        // review dialogs are disposed when the session ends or switches.
+        return NgobrolMaterialApp(
+          key: ValueKey(account?.id),
+          home: account == null
+              ? _SignIn(backend: pilot)
+              : _Topics(backend: pilot),
+        );
+      },
     );
   }
 }
@@ -156,7 +158,7 @@ class _SignInState extends State<_SignIn> {
 }
 
 class _Topics extends StatefulWidget {
-  const _Topics({required this.backend, required super.key});
+  const _Topics({required this.backend});
 
   final PilotBackend backend;
 
@@ -165,8 +167,9 @@ class _Topics extends StatefulWidget {
 }
 
 class _TopicsState extends State<_Topics> {
-  late Future<List<PilotTopic>> _topics = widget.backend.topics();
-  PilotTopic? _topic;
+  late Future<List<DiscussionTopic>> _topics = widget.backend.topics();
+  DiscussionTopic? _topic;
+  var _destination = HomeDestination.discover;
   bool _signingOut = false;
 
   void _refresh() => setState(() => _topics = widget.backend.topics());
@@ -203,77 +206,93 @@ class _TopicsState extends State<_Topics> {
         ),
       );
     }
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Pilot topics'),
-        actions: [
+    return NgobrolHome(
+      mode: PlayMode.pilot,
+      destination: _destination,
+      onDestinationChanged: (value) => setState(() => _destination = value),
+      actions: [
+        if (_destination == HomeDestination.discover)
           IconButton(
             onPressed: _refresh,
             tooltip: 'Refresh topics',
             icon: const Icon(Icons.refresh),
           ),
-          TextButton(
-            onPressed: _signingOut ? null : _signOut,
-            child: const Text('Sign out'),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: PlaytestFrame(
-          child: FutureBuilder<List<PilotTopic>>(
-            future: _topics,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(
-                  child: CircularProgressIndicator(
-                    semanticsLabel: 'Loading topics',
-                  ),
-                );
-              }
-              if (snapshot.hasError) {
-                return ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    const _Notice('Could not load your topics.'),
-                    OutlinedButton(
-                      onPressed: _refresh,
-                      child: const Text('Try again'),
-                    ),
-                  ],
-                );
-              }
-              final topics = snapshot.requireData;
-              return ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (topics.isEmpty)
-                    const GamePanel(
-                      child: Text('Your account has no topic invitations yet.'),
-                    ),
-                  for (final topic in topics)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: GamePanel(
-                        padding: EdgeInsets.zero,
-                        child: ListTile(
-                          leading: const Icon(
-                            Icons.forum_outlined,
-                            color: teal,
-                          ),
-                          title: Text(topic.title),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => setState(() => _topic = topic),
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
+      ],
+      child: switch (_destination) {
+        HomeDestination.discover => _discover(),
+        HomeDestination.profile => _profile(),
+      },
     );
   }
+
+  Widget _discover() => FutureBuilder<List<DiscussionTopic>>(
+    future: _topics,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(
+          child: CircularProgressIndicator(semanticsLabel: 'Loading topics'),
+        );
+      }
+      if (snapshot.hasError) {
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const _Notice('Could not load your topics.'),
+            OutlinedButton(onPressed: _refresh, child: const Text('Try again')),
+          ],
+        );
+      }
+      final topics = snapshot.requireData;
+      return ListView(
+        key: const PageStorageKey('pilot-discover'),
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (topics.isEmpty)
+            const GamePanel(
+              child: Text('Your account has no topic invitations yet.'),
+            ),
+          for (final topic in topics)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: GamePanel(
+                padding: EdgeInsets.zero,
+                child: ListTile(
+                  leading: const Icon(Icons.forum_outlined, color: teal),
+                  title: Text(topic.title),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => setState(() => _topic = topic),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _profile() => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      GamePanel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Pilot account',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 6),
+            const Text('Discover shows the topics you’ve been invited to.'),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: _signingOut ? null : _signOut,
+              icon: const Icon(Icons.logout),
+              label: const Text('Sign out'),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
 }
 
 class _Room extends StatefulWidget {
@@ -284,15 +303,13 @@ class _Room extends StatefulWidget {
     required super.key,
   });
 
-  final PilotTopic topic;
+  final DiscussionTopic topic;
   final PilotBackend backend;
   final VoidCallback onBack;
 
   @override
   State<_Room> createState() => _RoomState();
 }
-
-enum _RoomArea { talk, review, map }
 
 class _RoomState extends State<_Room> {
   final _composer = TextEditingController();
@@ -303,7 +320,7 @@ class _RoomState extends State<_Room> {
   String _kind = contributionKinds.first;
   String? _notice;
   bool _busy = false;
-  _RoomArea _area = _RoomArea.talk;
+  RoomDestination _area = RoomDestination.talk;
   PilotReviewRequest? _reviewRetry;
   bool _reviewNeedsRefresh = false;
   PilotMapVersion? _history;
@@ -399,7 +416,7 @@ class _RoomState extends State<_Room> {
   Future<void> _post() async {
     if (_busy) return;
     final body = _composer.text.trim();
-    if (body.isEmpty || body.runes.length > contributionLimit) {
+    if (contributionIssue(body) != null) {
       setState(() => _notice = 'Enter a contribution of 1–2,000 characters.');
       return;
     }
@@ -469,7 +486,7 @@ class _RoomState extends State<_Room> {
     setState(() {
       if (_pendingDraft?.id == request.id) _pendingDraft = null;
       _selected.clear();
-      _area = _RoomArea.review;
+      _area = RoomDestination.details;
       if (status == PilotDraftStatus.failed) {
         _notice =
             'AI could not finish this draft. You can try again after the cooldown.';
@@ -576,7 +593,7 @@ class _RoomState extends State<_Room> {
     if (!mounted) return;
     setState(() {
       _proposalRetry = null;
-      _area = _RoomArea.review;
+      _area = RoomDestination.details;
       _notice = 'Map proposal submitted for review.';
     });
     await _refreshAfterRevision();
@@ -764,9 +781,10 @@ class _RoomState extends State<_Room> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: ngobrolAppBar(
+      mode: PlayMode.pilot,
       leading: BackButton(onPressed: widget.onBack),
-      title: Text(widget.topic.title, overflow: TextOverflow.ellipsis),
+      title: widget.topic.title,
       actions: [
         IconButton(
           tooltip: 'Refresh topic',
@@ -791,57 +809,41 @@ class _RoomState extends State<_Room> {
             if (_discussion case final snapshot?) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<_RoomArea>(
-                    segments: const [
-                      ButtonSegment(value: _RoomArea.talk, label: Text('Talk')),
-                      ButtonSegment(
-                        value: _RoomArea.review,
-                        label: Text('Review'),
-                      ),
-                      ButtonSegment(
-                        value: _RoomArea.map,
-                        label: Text('Living Map'),
-                      ),
-                    ],
-                    selected: {_area},
-                    showSelectedIcon: false,
-                    onSelectionChanged: (value) {
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      setState(() => _area = value.single);
-                    },
-                  ),
+                child: TopicNavigation(
+                  selected: _area,
+                  onChanged: (value) => setState(() => _area = value),
+                  detailsLabel: 'Review',
                 ),
               ),
-              if (_area == _RoomArea.review)
+              if (_area == RoomDestination.details)
                 if (_reviewRetry case final request?)
                   OutlinedButton(
                     onPressed: _busy ? null : () => _submitReview(request),
                     child: const Text('Retry same review'),
                   ),
-              if (_area == _RoomArea.review)
+              if (_area == RoomDestination.details)
                 if (_revisionReviewRetry case final request?)
                   OutlinedButton(
                     onPressed: _busy ? null : () => _reviewRevision(request),
                     child: const Text('Retry same proposal review'),
                   ),
-              if (_area == _RoomArea.map || _area == _RoomArea.review)
+              if (_area == RoomDestination.map ||
+                  _area == RoomDestination.details)
                 if (_proposalRetry case final request?)
                   OutlinedButton(
                     onPressed: _busy ? null : () => _submitRevision(request),
                     child: const Text('Retry same proposal'),
                   ),
-              if (_area != _RoomArea.talk && _reviewNeedsRefresh)
+              if (_area != RoomDestination.talk && _reviewNeedsRefresh)
                 OutlinedButton(
                   onPressed: _busy ? null : _refresh,
                   child: const Text('Refresh & review'),
                 ),
               Expanded(
                 child: switch (_area) {
-                  _RoomArea.talk => _talk(snapshot),
-                  _RoomArea.review => _drafts(snapshot),
-                  _RoomArea.map => _livingMap(snapshot),
+                  RoomDestination.talk => _talk(snapshot),
+                  RoomDestination.details => _drafts(snapshot),
+                  RoomDestination.map => _livingMap(snapshot),
                 },
               ),
             ] else if (!_busy)

@@ -3,10 +3,10 @@ import 'dart:math';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'backend.dart';
+import 'discussion.dart';
 import 'pilot_graph.dart';
 
 typedef PilotAccount = ({String id, String email});
-typedef PilotTopic = ({String id, String title});
 typedef PilotPostRequest = ({String id, String kind, String body});
 typedef PilotDraftRequest = ({String id, List<String> sources});
 
@@ -96,7 +96,7 @@ abstract interface class PilotBackend {
   Stream<PilotAccount?> get accounts;
   Future<void> signIn(String email, String password);
   Future<void> signOut();
-  Future<List<PilotTopic>> topics();
+  Future<List<DiscussionTopic>> topics();
   Future<PilotDiscussion> discussion(String topicId);
   Future<SharedPost> post(String topicId, PilotPostRequest request);
   Future<PilotDraftStatus> draft(String topicId, PilotDraftRequest request);
@@ -168,14 +168,19 @@ class SupabasePilotBackend implements PilotBackend {
   Future<void> signOut() => client.auth.signOut(scope: SignOutScope.local);
 
   @override
-  Future<List<PilotTopic>> topics() async {
+  Future<List<DiscussionTopic>> topics() async {
     final rows = await client
         .from('pilot_topics')
         .select('id,title')
         .order('created_at', ascending: false)
         .order('id');
     return rows
-        .map((row) => (id: row['id'] as String, title: row['title'] as String))
+        .map(
+          (row) => DiscussionTopic(
+            id: row['id'] as String,
+            title: row['title'] as String,
+          ),
+        )
         .toList();
   }
 

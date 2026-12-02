@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ngobrol/backend.dart';
+import 'package:ngobrol/discussion.dart';
 import 'package:ngobrol/pilot_app.dart';
 import 'package:ngobrol/pilot_backend.dart';
 import 'package:ngobrol/pilot_graph.dart';
@@ -48,10 +49,10 @@ class _Pilot implements PilotBackend {
   }
 
   @override
-  Future<List<PilotTopic>> topics() async => [
-    (id: 'shared', title: 'Shared pilot topic'),
+  Future<List<DiscussionTopic>> topics() async => [
+    const DiscussionTopic(id: 'shared', title: 'Shared pilot topic'),
     if (account?.id == 'one@example.com')
-      (id: 'private', title: 'Private pilot topic'),
+      const DiscussionTopic(id: 'private', title: 'Private pilot topic'),
   ];
 
   @override
@@ -465,6 +466,11 @@ void main() {
 
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Profile'));
+      await tester.pumpAndSettle();
+      expect(find.text('Invite-only pilot'), findsOneWidget);
+      expect(find.text('one@example.com'), findsNothing);
+      expect(find.textContaining('XP'), findsNothing);
       await tester.tap(find.text('Sign out'));
       await tester.pumpAndSettle();
       expect(find.text('More cars lengthen the queue.'), findsNothing);
@@ -477,6 +483,35 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Losing the pilot session closes an open steward review', (
+    tester,
+  ) async {
+    final backend = _Pilot();
+    await _openReview(tester, backend);
+    final accept = find.widgetWithText(OutlinedButton, 'Accept & publish');
+    await tester.ensureVisible(accept);
+    await tester.tap(accept);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextFormField),
+      'An unfinished steward rationale',
+    );
+    expect(find.text('An unfinished steward rationale'), findsOneWidget);
+
+    await backend.signOut();
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('An unfinished steward rationale'), findsNothing);
+
+    await _logIn(tester, 'two@example.com');
+    expect(find.text('Discover'), findsOneWidget);
+    expect(find.text('Shared pilot topic'), findsOneWidget);
+    expect(find.text('Private pilot topic'), findsNothing);
+    expect(find.text('Confirm review'), findsNothing);
+    expect(backend.reviewAttempts, isEmpty);
+  });
 
   testWidgets('Pilot reuses post and draft IDs after a lost response', (
     tester,
@@ -608,6 +643,8 @@ void main() {
       final backend = _Pilot();
       await _openReview(tester, backend);
       await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Profile'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sign out'));
       await tester.pumpAndSettle();
