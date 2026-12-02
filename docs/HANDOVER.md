@@ -1,6 +1,6 @@
 # Ngobrol project handover
 
-Updated 2026-12-02. [PR #1](https://github.com/bofandra/ngobrol/pull/1) merged the Flutter demo and [PR #2](https://github.com/bofandra/ngobrol/pull/2) merged the public beta plan. The local S0/S1 and NGB-020 checkpoints are on `codex/public-beta-readiness`.
+Updated 2026-12-02. [PR #1](https://github.com/bofandra/ngobrol/pull/1) merged the Flutter demo and [PR #2](https://github.com/bofandra/ngobrol/pull/2) merged the public beta plan. The local S0/S1 and NGB-020–021 checkpoints are on `codex/public-beta-readiness`.
 
 ## Start here
 
@@ -152,6 +152,19 @@ NGB-020 code checkpoint `bdc4072` uses [shared navigation](../lib/app_shell.dart
 - Chrome verified offline search, topic creation, contribution, votes, proposals, and Profile at 360 × 800 and 1280 × 900. The invite-only build passed Discover and Profile navigation, graph edit and restore, and Profile sign-out with two Auth accounts at 360 × 844 and 390 × 844. Both runs blocked external requests.
 - Local PostgreSQL policy SQL and both Deno checks passed with two distinct Auth sessions. This slice adds no migrations. Android was last verified in S1, and this checkpoint was verified on Web and in Flutter tests.
 
+## Public beta S2 session and recovery
+
+NGB-021 code checkpoint `a3de20f` on `codex/public-beta-readiness`.
+
+- The pilot checks the session before opening private screens, on foreground resume, and every 30 seconds in the foreground. Failed verification clears the navigator with private routes. The client refreshes expiring credentials through Supabase and offers reconnect or sign-in when necessary.
+- Migration `20261202002133` checks the Auth session, verified email and password sign-in before granting pilot data access. It protects membership-dependent reads and writes and both graph review paths. Recovery sessions can update their password in Auth. They cannot read invited topics.
+- Pilot sessions stay in memory on Web and Android. The client clears its old pilot-specific persisted session on startup. Reloading a browser or restarting the app requires sign-in. The offline release remains credential-free.
+- The optional **Forgot password?** flow uses a six-digit code with a ten-minute expiry in the local email template. After reset, the account signs in with the new password. The recovery flag defaults off. Hosted recovery requires the session migration, verified email and delivery configuration, and approval. Public signup remains disabled.
+- On Flutter 3.35.2 and Dart 3.9.0, locked resolution, analysis and all 24 tests passed. Tests cover a revoked session with a steward dialog open and invalid-code handling. Both no-CDN Web builds passed with the existing Cupertino font diagnostic. No Android package was built for this slice.
+- PostgreSQL 17.12 policy SQL, CLI lint and advisors, and both Deno tests passed. The two-account API suite verified direct read/write denial after logout, unavailable revoked refresh tokens, one-time code redemption, and invalidation of the old password and session. Existing topic isolation and graph idempotency checks also passed.
+- A separate GoTrue fixture rejected login before the invited email was confirmed. With a 45-second test token, Auth rejected the expired token and a refresh restored active pilot access.
+- Chrome at 390 × 844 used GoTrue and a disposable SMTP capture with the checked-in template. It recovered an invited synthetic account, signed in with the new password, found no persisted pilot session token, and closed an open room after server-side revocation. Chrome also passed the offline walkthrough at 360 × 800 and 1280 × 900 with external requests blocked. Hosted SMTP and the GitHub-hosted workflow remain unverified. See the [local setup](../supabase/README.md#verify-session-and-recover-an-account).
+
 ### Next task
 
-Begin NGB-021, pilot session lifecycle and identity, with expiry, revocation and recovery tests using synthetic accounts. Public beta remains **NO-GO**. Public registration stays disabled while self-service access, moderation, retention, operations and distribution gates remain open.
+Begin NGB-022, Profile and onboarding for invited players. Public beta remains **NO-GO** while self-service access, moderation, retention, operations and distribution gates remain open.

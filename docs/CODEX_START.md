@@ -1,6 +1,6 @@
 # Codex continuation — start here
 
-Snapshot for 2026-12-02. The Flutter demo and [public beta plan](PUBLIC_BETA_READINESS_PLAN.md) have merged into `main`. The local S0/S1 and NGB-020 changes are on `codex/public-beta-readiness`. Check the actual branch head and latest handover before editing.
+Snapshot for 2026-12-02. The Flutter demo and [public beta plan](PUBLIC_BETA_READINESS_PLAN.md) have merged into `main`. The local S0/S1 and NGB-020–021 changes are on `codex/public-beta-readiness`. Check the actual branch head and latest handover before editing.
 
 ## Read in order
 1. [AGENTS.md](../AGENTS.md) — operating rules and non-negotiable product principles.
@@ -23,14 +23,15 @@ Keep the experience approachable: a question about a hermit crab's home or choos
 - Local graph review and member revisions add steward decisions, immutable map versions, source provenance, and history in Living Map. The hosted API does not expose these graph tables.
 - See the [S0/S1 verification checkpoint](HANDOVER.md#public-beta-s0-and-s1) for local results and the hosted access probe.
 - Offline and invite-only play share the Discover, Profile, Talk and Living Map navigation. Pilot sign-out lives in Profile. See the [NGB-020 checkpoint](HANDOVER.md#public-beta-s2-shared-app-shell).
+- The local pilot checks verified email and current session status. Enable email-code recovery only with the matching server migration and template. See the [NGB-021 checkpoint](HANDOVER.md#public-beta-s2-session-and-recovery).
 - No public hosted preview or unrestricted multiplayer launch is established. Preserve separate offline and invite-only modes.
 - The owner is holding the first public Google Play release for public multiplayer. See the [Android candidate and release status](HANDOVER.md#google-play-offline-release-candidate).
 
 ## Next implementation task
-Begin NGB-021, pilot session lifecycle and identity. Verify session expiry, revocation and recovery with synthetic accounts while public registration stays gated. Follow S2 in the [public beta readiness plan](PUBLIC_BETA_READINESS_PLAN.md#s2--unified-app-identity-and-communities-fr01fr03-fr08fr10-fr19) and the [environment and privacy design](PUBLIC_BETA_RELEASE_EVIDENCE.md#carry-forward). Hosted changes need owner approval.
+Begin NGB-022, Profile and onboarding for invited players. Plan display names, the privacy notice and tutorial with synthetic accounts while public registration stays gated. Follow S2 in the [public beta readiness plan](PUBLIC_BETA_READINESS_PLAN.md#s2--unified-app-identity-and-communities-fr01fr03-fr08fr10-fr19) and the [environment and privacy design](PUBLIC_BETA_RELEASE_EVIDENCE.md#carry-forward). Hosted changes need owner approval.
 
 ## Copy-paste task for Codex
-> Read AGENTS.md, docs/CODEX_START.md and docs/HANDOVER.md. Inspect the current branch and continue the next unfinished public beta slice, NGB-021. Use the PRD and handover as acceptance guidance. Preserve offline playtest behavior, invite isolation and source provenance. Run the relevant local checks, record exact results, update the handover and decision log, and leave the branch unmerged. Keep hosted environments and public registration gated. Reconcile the next step with any newer commits.
+> Read AGENTS.md, docs/CODEX_START.md and docs/HANDOVER.md. Inspect the current branch and continue the next unfinished public beta slice, NGB-022. Use the PRD and handover as acceptance guidance. Preserve offline playtest behavior, invite isolation and source provenance. Run the relevant local checks, record exact results, update the handover and decision log, and leave the branch unmerged. Keep hosted environments and public registration gated. Reconcile the next step with any newer commits.
 
 ## Session completion convention
 Record commit/PR, changed files, user-visible behavior, tests and evidence, known limitations, schema changes, deployment status, and the single next task in HANDOVER.md. Keep implementation decisions in DECISIONS.md and distinguish owner-confirmed decisions from reversible agent proposals. Do not record credentials, private discussion content or personal identifiers.

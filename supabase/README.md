@@ -8,6 +8,14 @@ npx --yes supabase@3.4.0 start
 
 Local Auth disables public sign-ups and anonymous sessions. An operator provisions Auth users, creates topics, and inserts topic memberships. A signed-in account can only read its memberships and the topics, posts and drafts that those memberships allow. Use Auth admin tools and an operator session for provisioning.
 
+## Verify session and recover an account
+
+Migration `20261202002133` adds `POST /rest/v1/rpc/pilot_session_active` with an empty JSON body. The account must have a verified email and a valid password session in Auth. The same check protects invited topic access and review writes. A revoked session or a recovery token receives no pilot rows. Operators still provision accounts and memberships.
+
+Use the normal local Supabase start, including Mailpit, and an invited synthetic email account. The local Auth config enables email confirmation with a six-digit recovery code and a ten-minute expiry. It uses the [recovery template](templates/pilot-recovery.html). Build or run Flutter with `--dart-define=NGOBROL_ENABLE_PASSWORD_RECOVERY=true` to show **Forgot password?**. Open the local Mailpit dashboard and enter the emailed code in Flutter, then sign in with the new password.
+
+Keep the recovery flag off for the older hosted pilot. Before enabling hosted recovery, obtain approval, apply the session migration, configure and verify the email template and delivery, and keep public signup disabled. A recovery-enabled app requires the session RPC. With recovery disabled, the client can verify against the earlier hosted Auth API until the migration is approved.
+
 ## Post and request a draft
 
 Send the project publishable key in `apikey` and the player's Auth access token in `Authorization: Bearer …`.
@@ -50,7 +58,7 @@ The Flutter pilot checks `supports_revisions` from `read_pilot_graph_review`. It
 
 ## Verify locally
 
-The integration test signs in with two disposable Auth accounts. It creates and removes its own synthetic fixtures in the loopback stack and verifies topic isolation, stable review retries, competing publishes, malformed drafts and map history. With `NGOBROL_HF_READ_TOKEN` present, it calls the live Space with synthetic posts. Otherwise it uses a deterministic model response. The review tests use persisted drafts and run independently of inference.
+The integration test signs in with two disposable Auth accounts. It creates and removes its own synthetic fixtures in the loopback stack and verifies topic isolation, stable review retries, competing publishes, malformed drafts, map history, password recovery and revoked sessions. With `NGOBROL_HF_READ_TOKEN` present, it calls the live Space with synthetic posts. Otherwise it uses a deterministic model response. The review tests use persisted drafts and run independently of inference.
 
 ```sh
 python3 - <<'PY'
