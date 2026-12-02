@@ -65,7 +65,7 @@ Deno.test("Supabase pilot with two real Auth sessions and persistent drafts", as
       "Create local Auth user",
     );
     users.push(id);
-    const { access_token } = await json(
+    const { access_token, refresh_token } = await json(
       await guest("/auth/v1/token?grant_type=password", {
         method: "POST",
         body: JSON.stringify({ email, password }),
@@ -75,6 +75,9 @@ Deno.test("Supabase pilot with two real Auth sessions and persistent drafts", as
     );
     return {
       id,
+      email,
+      password,
+      refreshToken: refresh_token,
       token: access_token,
       request: client(publishable, access_token),
     };
@@ -369,6 +372,148 @@ Deno.test("Supabase pilot with two real Auth sessions and persistent drafts", as
         "Read shared source ID",
       ))[0].id,
     });
+    const active = (player: ReturnType<typeof client>) =>
+      player("/rest/v1/rpc/pilot_session_active", {
+        method: "POST",
+        body: "{}",
+      });
+    assert.equal(
+      await json(await active(b.request), 200, "Password session"),
+      true,
+    );
+
+    const signUp = await guest("/auth/v1/signup", {
+      method: "POST",
+      body: JSON.stringify({
+        email: `closed-${crypto.randomUUID()}@example.com`,
+        password: b.password,
+      }),
+    });
+    assert.ok(!signUp.ok, "Public signup stays disabled");
+    const signUpError = await signUp.json();
+    assert.equal(signUpError.error_code ?? signUpError.code, "signup_disabled");
+
+    const { email_otp } = await json(
+      await admin("/auth/v1/admin/generate_link", {
+        method: "POST",
+        body: JSON.stringify({ type: "recovery", email: b.email }),
+      }),
+      200,
+      "Generate a code without sending email",
+    );
+    assert.ok(
+      typeof email_otp === "string" && /^\d{6}$/.test(email_otp),
+      "Expected a six-digit recovery code",
+    );
+    const verifyBody = JSON.stringify({
+      type: "recovery",
+      email: b.email,
+      token: email_otp,
+    });
+    const recovered = await json(
+      await guest("/auth/v1/verify", {
+        method: "POST",
+        body: verifyBody,
+      }),
+      200,
+      "Verify recovery code",
+    );
+    const recovery = client(publishable, recovered.access_token);
+    assert.equal(
+      await json(
+        await active(recovery),
+        200,
+        "Recovery is not a pilot session",
+      ),
+      false,
+    );
+    assert.deepEqual(
+      await json(
+        await recovery("/rest/v1/pilot_topics?select=id"),
+        200,
+        "Recovery token sees no invitations",
+      ),
+      [],
+    );
+    const reuse = await guest("/auth/v1/verify", {
+      method: "POST",
+      body: verifyBody,
+    });
+    assert.ok(!reuse.ok, "Recovery code can only be verified once");
+    await reuse.body?.cancel();
+
+    const newPassword = `Aa!${crypto.randomUUID()}`;
+    await expectStatus(
+      await recovery("/auth/v1/user", {
+        method: "PUT",
+        body: JSON.stringify({ password: newPassword }),
+      }),
+      200,
+      "Change the invited account password",
+    );
+    assert.equal(
+      await json(
+        await active(b.request),
+        200,
+        "Password change revokes the old session",
+      ),
+      false,
+    );
+    const login = (password: string) =>
+      guest("/auth/v1/token?grant_type=password", {
+        method: "POST",
+        body: JSON.stringify({ email: b.email, password }),
+      });
+    await expectStatus(await login(b.password), 400, "Old password fails");
+    const signedIn = await json(
+      await login(newPassword),
+      200,
+      "New password works",
+    );
+    const newSession = client(publishable, signedIn.access_token);
+    assert.equal(
+      await json(await active(newSession), 200, "New session is active"),
+      true,
+    );
+    await expectStatus(
+      await newSession("/auth/v1/logout?scope=local", {
+        method: "POST",
+      }),
+      204,
+      "Revoke current session",
+    );
+    assert.equal(
+      await json(await active(newSession), 200, "Revoked JWT denied"),
+      false,
+    );
+    assert.deepEqual(
+      await json(
+        await newSession("/rest/v1/pilot_posts?select=id"),
+        200,
+        "Revoked JWT reads no rows",
+      ),
+      [],
+    );
+    await expectStatus(
+      await newSession(
+        "/rest/v1/rpc/create_pilot_post",
+        post(topicB, "Revoked client cannot write"),
+      ),
+      403,
+      "Revoked JWT cannot post",
+    );
+    for (const token of [b.refreshToken, signedIn.refresh_token]) {
+      const refresh = await guest("/auth/v1/token?grant_type=refresh_token", {
+        method: "POST",
+        body: JSON.stringify({ refresh_token: token }),
+      });
+      assert.ok(!refresh.ok, "Revoked session cannot refresh");
+      await refresh.body?.cancel();
+    }
+    assert.equal(
+      await json(await active(a.request), 200, "Other account remains active"),
+      true,
+    );
   } finally {
     const cleanup = [
       await admin(`/rest/v1/pilot_topics?id=in.(${topicIds})`, {

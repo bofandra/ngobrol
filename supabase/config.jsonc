@@ -5,7 +5,18 @@
   "db": { "major_version": 17, "seed": { "enabled": false } },
   "auth": {
     "enable_signup": false,
-    "enable_anonymous_sign_ins": false
+    "enable_anonymous_sign_ins": false,
+    "email": {
+      "enable_confirmations": true,
+      "otp_length": 6,
+      "otp_expiry": 600,
+      "template": {
+        "recovery": {
+          "subject": "Your Ngobrol pilot recovery code",
+          "content_path": "./supabase/templates/pilot-recovery.html"
+        }
+      }
+    }
   },
   "functions": { "pilot-ai-draft": { "verify_jwt": false } }
 }

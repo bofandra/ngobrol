@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'backend.dart';
 import 'discussion.dart';
 import 'pilot_graph.dart';
+import 'pilot_recovery.dart';
 
 typedef PilotAccount = ({String id, String email});
 typedef PilotPostRequest = ({String id, String kind, String body});
@@ -96,6 +97,8 @@ abstract interface class PilotBackend {
   Stream<PilotAccount?> get accounts;
   Future<void> signIn(String email, String password);
   Future<void> signOut();
+  Future<bool> verifySession();
+  PilotRecovery? get recovery;
   Future<List<DiscussionTopic>> topics();
   Future<PilotDiscussion> discussion(String topicId);
   Future<SharedPost> post(String topicId, PilotPostRequest request);
@@ -111,9 +114,11 @@ abstract interface class PilotBackend {
 }
 
 class SupabasePilotBackend implements PilotBackend {
-  SupabasePilotBackend(this.client);
+  SupabasePilotBackend(this.client, {this.recovery});
 
   final SupabaseClient client;
+  @override
+  final PilotRecovery? recovery;
   static const _postColumns = 'id,author_id,kind,body,created_at';
 
   static Future<SupabasePilotBackend> connect() async {
@@ -128,19 +133,30 @@ class SupabasePilotBackend implements PilotBackend {
         !key.startsWith('sb_publishable_')) {
       throw StateError('Pilot URL and publishable key are required.');
     }
+    final previousStorage = SharedPreferencesLocalStorage(
+      persistSessionKey: 'ngobrol-pilot-${uri.authority}-session',
+    );
+    await previousStorage.initialize();
+    await previousStorage.removePersistedSession();
     await Supabase.initialize(
       url: url,
       publishableKey: key,
-      authOptions: FlutterAuthClientOptions(
-        localStorage: SharedPreferencesLocalStorage(
-          persistSessionKey: 'ngobrol-pilot-${uri.authority}-session',
-        ),
+      authOptions: const FlutterAuthClientOptions(
+        localStorage: EmptyLocalStorage(),
+        detectSessionInUri: false,
       ),
     );
-    return SupabasePilotBackend(Supabase.instance.client);
+    const recoveryEnabled = bool.fromEnvironment(
+      'NGOBROL_ENABLE_PASSWORD_RECOVERY',
+    );
+    return SupabasePilotBackend(
+      Supabase.instance.client,
+      recovery: recoveryEnabled ? PilotRecovery(uri, key) : null,
+    );
   }
 
-  PilotAccount? _account(User? user) => user == null || user.isAnonymous
+  PilotAccount? _account(User? user) =>
+      user == null || user.isAnonymous || user.emailConfirmedAt == null
       ? null
       : (id: user.id, email: user.email ?? '');
 
@@ -148,9 +164,40 @@ class SupabasePilotBackend implements PilotBackend {
   PilotAccount? get account => _account(client.auth.currentSession?.user);
 
   @override
-  Stream<PilotAccount?> get accounts => client.auth.onAuthStateChange.map(
-    (event) => _account(event.session?.user),
-  );
+  Stream<PilotAccount?> get accounts => client.auth.onAuthStateChange
+      .handleError(
+        (Object _) {},
+        test: (error) => error is AuthRetryableFetchException,
+      )
+      .map((event) => _account(event.session?.user));
+
+  @override
+  Future<bool> verifySession() async {
+    final session = client.auth.currentSession;
+    if (session == null || _account(session.user) == null) return false;
+    try {
+      if (session.isExpired) await client.auth.refreshSession();
+      try {
+        return await client.rpc<bool>('pilot_session_active');
+      } on PostgrestException catch (error) {
+        if (error.code != 'PGRST202' || recovery != null) rethrow;
+        // The earlier hosted pilot has the Auth API but not the session RPC.
+        return _account((await client.auth.getUser()).user) != null;
+      }
+    } on AuthException catch (error) {
+      if (const {
+        'session_not_found',
+        'session_expired',
+        'refresh_token_not_found',
+        'refresh_token_already_used',
+        'user_not_found',
+        'user_banned',
+        'bad_jwt',
+      }.contains(error.code))
+        return false;
+      rethrow;
+    }
+  }
 
   @override
   Future<void> signIn(String email, String password) async {
@@ -159,6 +206,11 @@ class SupabasePilotBackend implements PilotBackend {
     } on AuthException catch (error) {
       if (error.code == 'invalid_credentials') {
         throw const PilotException('Check your invited email and password.');
+      }
+      if (error.code == 'email_not_confirmed') {
+        throw const PilotException(
+          'Confirm your invited email before signing in.',
+        );
       }
       throw const PilotException('Sign-in is unavailable. Try again shortly.');
     }

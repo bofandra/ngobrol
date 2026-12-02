@@ -7,9 +7,17 @@ import 'package:ngobrol/discussion.dart';
 import 'package:ngobrol/pilot_app.dart';
 import 'package:ngobrol/pilot_backend.dart';
 import 'package:ngobrol/pilot_graph.dart';
+import 'package:ngobrol/pilot_recovery.dart';
 import 'package:ngobrol/pilot_revision.dart';
 
 class _Pilot implements PilotBackend {
+  @override
+  PilotRecovery? recovery;
+  bool sessionValid = true;
+
+  @override
+  Future<bool> verifySession() async => sessionValid;
+
   final _accounts = StreamController<PilotAccount?>.broadcast();
   final _posts = <String, SharedPost>{};
   final _drafts = <String, PilotDraft>{};
@@ -258,6 +266,24 @@ class _Pilot implements PilotBackend {
       loseRevisionReviewResponse = false;
       throw TimeoutException('Simulated lost proposal review response');
     }
+  }
+}
+
+class _Recovery implements PilotRecovery {
+  String? requestedFor;
+  String? updatedEmail;
+
+  @override
+  Future<void> sendCode(String email) async {
+    requestedFor = email;
+  }
+
+  @override
+  Future<void> resetPassword(String email, String code, String password) async {
+    if (code != '123456') {
+      throw const PilotRecoveryException(PilotRecoveryIssue.invalidCode);
+    }
+    updatedEmail = email;
   }
 }
 
@@ -512,6 +538,70 @@ void main() {
     expect(find.text('Confirm review'), findsNothing);
     expect(backend.reviewAttempts, isEmpty);
   });
+
+  testWidgets('Revoked session closes review when the app resumes', (
+    tester,
+  ) async {
+    final backend = _Pilot();
+    await _openReview(tester, backend);
+    final accept = find.widgetWithText(OutlinedButton, 'Accept & publish');
+    await tester.ensureVisible(accept);
+    await tester.tap(accept);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    backend.sessionValid = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.textContaining('Your pilot session ended'), findsOneWidget);
+    await tester.tap(find.text('Sign in again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Recovery handles an invalid code and returns to signed-out form',
+    (tester) async {
+      final recovery = _Recovery();
+      final backend = _Pilot()..recovery = recovery;
+      addTearDown(backend._accounts.close);
+      await tester.pumpWidget(PilotApp(backend: backend));
+      await tester.tap(find.text('Forgot password?'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'one@example.com');
+      await tester.tap(find.text('Send code'));
+      await tester.pumpAndSettle();
+      expect(recovery.requestedFor, 'one@example.com');
+
+      final fields = find.byType(TextField);
+      const password = 'New example passphrase';
+      await tester.enterText(fields.at(1), '999999');
+      await tester.enterText(fields.at(2), password);
+      await tester.enterText(fields.at(3), password);
+      final submit = find.text('Set password');
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('That code is invalid or expired'),
+        findsOneWidget,
+      );
+      expect(backend.account, isNull);
+      await tester.enterText(fields.at(1), '123456');
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(recovery.updatedEmail, 'one@example.com');
+      expect(
+        find.text('Password updated. Sign in with your new password.'),
+        findsOneWidget,
+      );
+      expect(backend.account, isNull);
+    },
+  );
 
   testWidgets('Pilot reuses post and draft IDs after a lost response', (
     tester,

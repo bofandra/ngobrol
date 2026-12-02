@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'app_shell.dart';
 import 'backend.dart';
 import 'discussion.dart';
+import 'pilot_auth_view.dart';
 import 'pilot_backend.dart';
 import 'pilot_graph.dart';
 import 'pilot_review.dart';
@@ -33,128 +34,16 @@ class PilotApp extends StatelessWidget {
       initialData: pilot.account,
       builder: (context, snapshot) {
         final account = snapshot.data;
-        // The navigator belongs to the account so open topic routes and
-        // review dialogs are disposed when the session ends or switches.
-        return NgobrolMaterialApp(
-          key: ValueKey(account?.id),
-          home: account == null
-              ? _SignIn(backend: pilot)
-              : _Topics(backend: pilot),
-        );
+        return account == null
+            ? NgobrolMaterialApp(home: PilotSignIn(backend: pilot))
+            : PilotSessionGate(
+                key: ValueKey(account.id),
+                backend: pilot,
+                child: _Topics(backend: pilot),
+              );
       },
     );
   }
-}
-
-class _SignIn extends StatefulWidget {
-  const _SignIn({required this.backend});
-
-  final PilotBackend backend;
-
-  @override
-  State<_SignIn> createState() => _SignInState();
-}
-
-class _SignInState extends State<_SignIn> {
-  final _email = TextEditingController();
-  final _password = TextEditingController();
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _email.dispose();
-    _password.dispose();
-    super.dispose();
-  }
-
-  Future<void> _signIn() async {
-    if (_busy) return;
-    if (_email.text.trim().isEmpty || _password.text.isEmpty) {
-      setState(() => _error = 'Enter your invited email and password.');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await widget.backend.signIn(_email.text.trim(), _password.text);
-    } catch (error) {
-      if (mounted) {
-        setState(
-          () => _error = error is PilotException
-              ? error.message
-              : 'Sign-in is unavailable. Try again shortly.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: PlaytestFrame(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: AutofillGroup(
-                child: GamePanel(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Ngobrol pilot',
-                        style: Theme.of(context).textTheme.headlineMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Sign in with your invited account.',
-                        style: TextStyle(color: textMuted),
-                      ),
-                      const SizedBox(height: 24),
-                      TextField(
-                        controller: _email,
-                        enabled: !_busy,
-                        keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.email],
-                        textInputAction: TextInputAction.next,
-                        decoration: const InputDecoration(labelText: 'Email'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _password,
-                        enabled: !_busy,
-                        obscureText: true,
-                        enableSuggestions: false,
-                        autocorrect: false,
-                        autofillHints: const [AutofillHints.password],
-                        onSubmitted: (_) => _signIn(),
-                        decoration: const InputDecoration(
-                          labelText: 'Password',
-                        ),
-                      ),
-                      if (_error case final message?) _Notice(message),
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: _busy ? null : _signIn,
-                        child: Text(_busy ? 'Signing in…' : 'Sign in'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 class _Topics extends StatefulWidget {

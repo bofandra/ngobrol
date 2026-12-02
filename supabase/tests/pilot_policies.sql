@@ -2,8 +2,12 @@
 \set ON_ERROR_STOP on
 begin;
 
-insert into auth.users (id) values
-  ('10000000-0000-4000-8000-000000000001'), ('10000000-0000-4000-8000-000000000002');
+insert into auth.users (id, email_confirmed_at) values
+  ('10000000-0000-4000-8000-000000000001', now()),
+  ('10000000-0000-4000-8000-000000000002', now());
+insert into auth.sessions (id, user_id) values
+  ('11000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001'),
+  ('11000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000002');
 insert into public.pilot_topics (id, title) values
   ('20000000-0000-4000-8000-000000000001', 'Private'),
   ('20000000-0000-4000-8000-000000000002', 'Shared');
@@ -13,7 +17,7 @@ insert into public.pilot_topic_members (topic_id, user_id) values
   ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000002');
 
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000001", "is_anonymous":false}';
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000001", "session_id":"11000000-0000-4000-8000-000000000001", "amr":[{"method":"password"}], "is_anonymous":false}';
 do $$
 declare
   private_topic constant uuid := '20000000-0000-4000-8000-000000000001';
@@ -40,7 +44,7 @@ begin
 end;
 $$;
 
-set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000002", "is_anonymous":false}';
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000002", "session_id":"11000000-0000-4000-8000-000000000002", "amr":[{"method":"password"}], "is_anonymous":false}';
 do $$
 begin
   if (select count(*) from public.pilot_topics) <> 1 or
@@ -56,7 +60,7 @@ begin
 end;
 $$;
 
-set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000002", "is_anonymous":true}';
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000002", "session_id":"11000000-0000-4000-8000-000000000002", "amr":[{"method":"password"}], "is_anonymous":true}';
 do $$
 begin
   if exists (select from public.pilot_topics) or exists (select from public.pilot_posts) then
@@ -113,6 +117,20 @@ begin
   replay := public.reserve_pilot_ai_draft(topic, user_a, req, array[source_id]);
   if replay->>'status' <> 'pending_review' or replay->>'claimed' <> 'false' then
     raise exception 'Finished draft did not replay correctly';
+  end if;
+end;
+$$;
+
+reset role;
+update auth.sessions set not_after = now() - interval '1 second'
+where id = '11000000-0000-4000-8000-000000000002';
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000002", "session_id":"11000000-0000-4000-8000-000000000002", "amr":[{"method":"password"}], "is_anonymous":false}';
+do $$
+begin
+  if public.pilot_session_active() or exists (select 1 from public.pilot_topics) then
+    raise exception 'An expired session passed the pilot access check';
   end if;
 end;
 $$;
