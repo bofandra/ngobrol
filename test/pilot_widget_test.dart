@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ngobrol/app_language.dart';
 import 'package:ngobrol/backend.dart';
 import 'package:ngobrol/discussion.dart';
 import 'package:ngobrol/pilot_app.dart';
 import 'package:ngobrol/pilot_backend.dart';
 import 'package:ngobrol/pilot_graph.dart';
+import 'package:ngobrol/pilot_profile.dart';
 import 'package:ngobrol/pilot_recovery.dart';
 import 'package:ngobrol/pilot_revision.dart';
 
@@ -17,6 +19,31 @@ class _Pilot implements PilotBackend {
 
   @override
   Future<bool> verifySession() async => sessionValid;
+
+  @override
+  bool onboardingEnabled = false;
+  int topicsRead = 0;
+  final profiles = <String, PilotProfile>{};
+
+  @override
+  Future<PilotProfile?> profile() async => profiles[account?.id];
+
+  @override
+  Future<PilotProfile> saveProfile(
+    String displayName,
+    PilotAvatar avatar,
+    AppLanguage language,
+    String noticeVersion,
+  ) async {
+    return profiles[account!.id] = PilotProfile(
+      displayName: displayName,
+      avatar: avatar,
+      language: language,
+      noticeVersion: noticeVersion,
+      acknowledgedAt:
+          profiles[account?.id]?.acknowledgedAt ?? DateTime.utc(2026, 12, 2),
+    );
+  }
 
   final _accounts = StreamController<PilotAccount?>.broadcast();
   final _posts = <String, SharedPost>{};
@@ -57,11 +84,14 @@ class _Pilot implements PilotBackend {
   }
 
   @override
-  Future<List<DiscussionTopic>> topics() async => [
-    const DiscussionTopic(id: 'shared', title: 'Shared pilot topic'),
-    if (account?.id == 'one@example.com')
-      const DiscussionTopic(id: 'private', title: 'Private pilot topic'),
-  ];
+  Future<List<DiscussionTopic>> topics() async {
+    topicsRead++;
+    return [
+      const DiscussionTopic(id: 'shared', title: 'Shared pilot topic'),
+      if (account?.id == 'one@example.com')
+        const DiscussionTopic(id: 'private', title: 'Private pilot topic'),
+    ];
+  }
 
   @override
   Future<PilotDiscussion> discussion(String topicId) async => (
@@ -602,6 +632,94 @@ void main() {
       expect(backend.account, isNull);
     },
   );
+
+  testWidgets(
+    'Onboarding saves private profile and language after acknowledgement',
+    (tester) async {
+      final backend = _Pilot()..onboardingEnabled = true;
+      addTearDown(backend._accounts.close);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(PilotApp(backend: backend));
+      await _logIn(tester, 'one@example.com');
+      expect(find.text('Set up your pilot profile'), findsOneWidget);
+      expect(backend.topicsRead, 0);
+      expect(find.text('Shared pilot topic'), findsNothing);
+
+      await tester.tap(find.byType(DropdownButtonFormField<AppLanguage>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bahasa Indonesia').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Siapkan profil pilot'), findsOneWidget);
+
+      Future<void> tapVisible(String label) async {
+        final target = find.text(label);
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      final name = find.byType(TextFormField);
+      await tester.enterText(name, 'sample@example.com');
+      await tapVisible('Mulai menjelajah');
+      expect(find.textContaining('Hindari detail kontak'), findsOneWidget);
+      expect(backend.profiles, isEmpty);
+
+      await tester.ensureVisible(name);
+      await tester.enterText(name, 'Dara Leaf');
+      await tapVisible('Daun');
+      await tapVisible('Mulai menjelajah');
+      expect(find.textContaining('Baca dan centang'), findsOneWidget);
+      expect(backend.topicsRead, 0);
+      await tapVisible('Saya sudah membaca pemberitahuan dan aturan pilot.');
+      await tapVisible('Mulai menjelajah');
+
+      expect(find.text('Jelajahi'), findsOneWidget);
+      expect(find.text('Shared pilot topic'), findsOneWidget);
+      await tapVisible('Profil');
+      expect(find.text('Dara Leaf'), findsOneWidget);
+      expect(find.text('one@example.com'), findsNothing);
+      expect(backend.profiles.values.single.avatar, PilotAvatar.leaf);
+      expect(backend.profiles.values.single.noticeVersion, pilotNoticeVersion);
+      await tapVisible('Privasi dan aturan pilot');
+      expect(find.text('Draf pemberitahuan pilot · versi 1'), findsOneWidget);
+      await tapVisible('Tutup');
+
+      await tapVisible('Ubah profil');
+      await tester.enterText(find.byType(TextFormField), 'Jati Leaf');
+      await tapVisible('Simpan profil');
+      expect(find.text('Jati Leaf'), findsOneWidget);
+
+      await tapVisible('Keluar');
+      await _logIn(tester, 'one@example.com');
+      expect(find.text('Jelajahi'), findsOneWidget);
+      await tapVisible('Profil');
+      expect(find.text('Jati Leaf'), findsOneWidget);
+      expect(find.text('Siapkan profil pilot'), findsNothing);
+    },
+  );
+
+  testWidgets('An older pilot notice requires acknowledgement again', (
+    tester,
+  ) async {
+    final backend = _Pilot()..onboardingEnabled = true;
+    backend.profiles['one@example.com'] = PilotProfile(
+      displayName: 'Dara Leaf',
+      avatar: PilotAvatar.leaf,
+      language: AppLanguage.english,
+      noticeVersion: 'old-draft',
+      acknowledgedAt: DateTime.utc(2026, 12, 1),
+    );
+    addTearDown(backend._accounts.close);
+    await tester.pumpWidget(PilotApp(backend: backend));
+    await _logIn(tester, 'one@example.com');
+    expect(find.text('Set up your pilot profile'), findsOneWidget);
+    expect(find.text('Dara Leaf'), findsOneWidget);
+    expect(backend.topicsRead, 0);
+  });
 
   testWidgets('Pilot reuses post and draft IDs after a lost response', (
     tester,

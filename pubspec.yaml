@@ -8,6 +8,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   http: 1.6.0
   supabase_flutter: 2.18.3
 dev_dependencies:

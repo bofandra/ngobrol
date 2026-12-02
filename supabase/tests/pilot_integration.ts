@@ -355,6 +355,7 @@ Deno.test("Supabase pilot with two real Auth sessions and persistent drafts", as
       503,
       "AI generation can be disabled while review remains available",
     );
+    await verifyPilotProfiles(a, b, guest);
     await verifyGraphReview({
       a: a.request,
       b: b.request,
@@ -435,6 +436,14 @@ Deno.test("Supabase pilot with two real Auth sessions and persistent drafts", as
       ),
       [],
     );
+    assert.deepEqual(
+      await json(
+        await recovery("/rest/v1/pilot_profiles?select=display_name"),
+        200,
+        "Recovery token sees no profile",
+      ),
+      [],
+    );
     const reuse = await guest("/auth/v1/verify", {
       method: "POST",
       body: verifyBody,
@@ -502,6 +511,14 @@ Deno.test("Supabase pilot with two real Auth sessions and persistent drafts", as
       403,
       "Revoked JWT cannot post",
     );
+    assert.deepEqual(
+      await json(
+        await newSession("/rest/v1/pilot_profiles?select=display_name"),
+        200,
+        "Revoked session sees no profile",
+      ),
+      [],
+    );
     for (const token of [b.refreshToken, signedIn.refresh_token]) {
       const refresh = await guest("/auth/v1/token?grant_type=refresh_token", {
         method: "POST",
@@ -532,6 +549,102 @@ Deno.test("Supabase pilot with two real Auth sessions and persistent drafts", as
     }
   }
 });
+
+async function verifyPilotProfiles(
+  a: { id: string; request: ReturnType<typeof client> },
+  b: { id: string; request: ReturnType<typeof client> },
+  guest: ReturnType<typeof client>,
+) {
+  const table = "/rest/v1/pilot_profiles";
+  const params = {
+    p_display_name: "Dara-Leaf",
+    p_avatar: "leaf",
+    p_language: "id",
+    p_notice_version: "pilot-synthetic-v1",
+  };
+  const save = (
+    player: typeof guest,
+    overrides: Record<string, unknown> = {},
+  ) =>
+    player("/rest/v1/rpc/save_pilot_profile", {
+      method: "POST",
+      body: JSON.stringify({ ...params, ...overrides }),
+    });
+
+  await expectStatus(await guest(table), 401, "Guest cannot read profiles");
+  await expectStatus(await save(guest), 401, "Guest cannot save a profile");
+  assert.deepEqual(
+    await json(await a.request(table), 200, "First visit has no profile"),
+    [],
+  );
+  const [first, retry] = await Promise.all([
+    save(a.request).then((res) => json(res, 200, "Save first profile")),
+    save(a.request).then((res) => json(res, 200, "Retry the same profile")),
+  ]);
+  assert.deepEqual(retry, first);
+  assert.equal(first.user_id, a.id);
+  assert.equal(first.display_name, "Dara-Leaf");
+  assert.ok(!("email" in first));
+
+  for (
+    const fields of [
+      { p_display_name: "sample@example.com" },
+      { p_display_name: "23456789" },
+      { p_display_name: "K" },
+      { p_display_name: "Dara<script>" },
+      { p_avatar: "uploaded-image" },
+      { p_language: "xx" },
+    ]
+  ) {
+    await expectStatus(
+      await save(a.request, fields),
+      422,
+      "Invalid profile fields denied",
+    );
+  }
+  await expectStatus(
+    await save(a.request, { p_notice_version: "old-draft" }),
+    409,
+    "Reject an obsolete notice version",
+  );
+  const updated = await json(
+    await save(a.request, { p_display_name: "Hana Train", p_language: "en" }),
+    200,
+    "Update nickname and language",
+  );
+  assert.equal(updated.acknowledged_at, first.acknowledged_at);
+  assert.equal(updated.display_name, "Hana Train");
+  assert.equal(updated.language, "en");
+
+  const bProfile = await json(
+    await save(b.request, { p_display_name: "Jati Wave", p_avatar: "wave" }),
+    200,
+    "Second player saves their own profile",
+  );
+  assert.equal(bProfile.user_id, b.id);
+  assert.deepEqual(
+    await json(
+      await b.request(`${table}?user_id=eq.${a.id}`),
+      200,
+      "Filter by another ID",
+    ),
+    [],
+  );
+  const own = await json(
+    await b.request(table),
+    200,
+    "Account reads only its own profile",
+  );
+  assert.deepEqual(own, [bProfile]);
+  await expectStatus(
+    await a.request(`${table}?user_id=eq.${a.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ acknowledged_at: "2020-01-01T00:00:00Z" }),
+    }),
+    403,
+    "The app cannot write acknowledgement timestamps",
+  );
+}
 
 async function verifyGraphReview({
   a,

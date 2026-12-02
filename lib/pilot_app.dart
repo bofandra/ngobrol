@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import 'app_language.dart';
 import 'app_shell.dart';
 import 'backend.dart';
 import 'discussion.dart';
 import 'pilot_auth_view.dart';
 import 'pilot_backend.dart';
 import 'pilot_graph.dart';
+import 'pilot_profile.dart';
+import 'pilot_profile_view.dart';
 import 'pilot_review.dart';
 import 'pilot_revision.dart';
 import 'pilot_revision_view.dart';
@@ -39,7 +42,8 @@ class PilotApp extends StatelessWidget {
             : PilotSessionGate(
                 key: ValueKey(account.id),
                 backend: pilot,
-                child: _Topics(backend: pilot),
+                homeBuilder: (setLanguage) =>
+                    _Topics(backend: pilot, onLanguageChanged: setLanguage),
               );
       },
     );
@@ -47,9 +51,10 @@ class PilotApp extends StatelessWidget {
 }
 
 class _Topics extends StatefulWidget {
-  const _Topics({required this.backend});
+  const _Topics({required this.backend, required this.onLanguageChanged});
 
   final PilotBackend backend;
+  final ValueChanged<AppLanguage> onLanguageChanged;
 
   @override
   State<_Topics> createState() => _TopicsState();
@@ -60,17 +65,68 @@ class _TopicsState extends State<_Topics> {
   DiscussionTopic? _topic;
   var _destination = HomeDestination.discover;
   bool _signingOut = false;
+  PilotProfile? _playerProfile;
+  bool _loadingProfile = false;
+  bool _profileFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.backend.onboardingEnabled) _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    setState(() {
+      _loadingProfile = true;
+      _profileFailed = false;
+    });
+    try {
+      final profile = await widget.backend.profile();
+      if (!mounted) return;
+      if (profile != null) _setProfile(profile);
+    } catch (_) {
+      if (mounted) setState(() => _profileFailed = true);
+    } finally {
+      if (mounted) setState(() => _loadingProfile = false);
+    }
+  }
+
+  void _setProfile(PilotProfile profile) {
+    setState(() => _playerProfile = profile);
+    widget.onLanguageChanged(profile.language);
+  }
+
+  Future<void> _editProfile(PilotProfile profile) async {
+    final saved = await Navigator.of(context).push<PilotProfile>(
+      MaterialPageRoute(
+        builder: (context) => PilotProfileForm(
+          backend: widget.backend,
+          profile: profile,
+          onSaved: (updated) => Navigator.of(context).pop(updated),
+        ),
+      ),
+    );
+    if (mounted && saved != null) _setProfile(saved);
+  }
 
   void _refresh() => setState(() => _topics = widget.backend.topics());
 
   Future<void> _signOut() async {
+    if (_signingOut) return;
     setState(() => _signingOut = true);
     try {
       await widget.backend.signOut();
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not sign out. Try again.')),
+          SnackBar(
+            content: Text(
+              AppLanguage.of(context).text(
+                'Could not sign out. Try again.',
+                'Belum bisa keluar. Coba lagi.',
+              ),
+            ),
+          ),
         );
       }
     } finally {
@@ -80,6 +136,59 @@ class _TopicsState extends State<_Topics> {
 
   @override
   Widget build(BuildContext context) {
+    final language = AppLanguage.of(context);
+    final profile = _playerProfile;
+    if (widget.backend.onboardingEnabled) {
+      if (_loadingProfile || _profileFailed) {
+        return Scaffold(
+          appBar: ngobrolAppBar(mode: PlayMode.pilot, language: language),
+          body: Center(
+            child: _loadingProfile
+                ? CircularProgressIndicator(
+                    semanticsLabel: language.text(
+                      'Loading profile',
+                      'Memuat profil',
+                    ),
+                  )
+                : Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: GamePanel(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _Notice(
+                            language.text(
+                              'Could not load your profile.',
+                              'Profil belum bisa dimuat.',
+                            ),
+                          ),
+                          OutlinedButton(
+                            onPressed: _loadProfile,
+                            child: Text(
+                              language.text('Try again', 'Coba lagi'),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _signingOut ? null : _signOut,
+                            child: Text(language.text('Sign out', 'Keluar')),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+          ),
+        );
+      }
+      if (profile == null || profile.needsAcknowledgement) {
+        return PilotProfileForm(
+          backend: widget.backend,
+          profile: profile,
+          defaultLanguage: language,
+          onSaved: _setProfile,
+          onSignOut: _signOut,
+        );
+      }
+    }
     if (_topic case final topic?) {
       void close() => setState(() => _topic = null);
       return PopScope(
@@ -103,85 +212,192 @@ class _TopicsState extends State<_Topics> {
         if (_destination == HomeDestination.discover)
           IconButton(
             onPressed: _refresh,
-            tooltip: 'Refresh topics',
+            tooltip: language.text('Refresh topics', 'Muat ulang topik'),
             icon: const Icon(Icons.refresh),
           ),
       ],
       child: switch (_destination) {
-        HomeDestination.discover => _discover(),
-        HomeDestination.profile => _profile(),
+        HomeDestination.discover => _discover(language),
+        HomeDestination.profile => _profile(language),
       },
     );
   }
 
-  Widget _discover() => FutureBuilder<List<DiscussionTopic>>(
-    future: _topics,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const Center(
-          child: CircularProgressIndicator(semanticsLabel: 'Loading topics'),
-        );
-      }
-      if (snapshot.hasError) {
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            const _Notice('Could not load your topics.'),
-            OutlinedButton(onPressed: _refresh, child: const Text('Try again')),
-          ],
-        );
-      }
-      final topics = snapshot.requireData;
-      return ListView(
-        key: const PageStorageKey('pilot-discover'),
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (topics.isEmpty)
-            const GamePanel(
-              child: Text('Your account has no topic invitations yet.'),
-            ),
-          for (final topic in topics)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: GamePanel(
-                padding: EdgeInsets.zero,
-                child: ListTile(
-                  leading: const Icon(Icons.forum_outlined, color: teal),
-                  title: Text(topic.title),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => setState(() => _topic = topic),
+  Widget _discover(AppLanguage language) =>
+      FutureBuilder<List<DiscussionTopic>>(
+        future: _topics,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: language.text('Loading topics', 'Memuat topik'),
+              ),
+            );
+          }
+          if (snapshot.hasError) {
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _Notice(
+                  language.text(
+                    'Could not load your topics.',
+                    'Topik belum bisa dimuat.',
+                  ),
+                ),
+                OutlinedButton(
+                  onPressed: _refresh,
+                  child: Text(language.text('Try again', 'Coba lagi')),
+                ),
+              ],
+            );
+          }
+          final topics = snapshot.requireData;
+          return ListView(
+            key: const PageStorageKey('pilot-discover'),
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (topics.isEmpty)
+                GamePanel(
+                  child: Text(
+                    language.text(
+                      'Your account has no topic invitations yet.',
+                      'Akunmu belum mendapat undangan topik.',
+                    ),
+                  ),
+                ),
+              for (final topic in topics)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: GamePanel(
+                    padding: EdgeInsets.zero,
+                    child: ListTile(
+                      leading: const Icon(Icons.forum_outlined, color: teal),
+                      title: Text(topic.title),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => setState(() => _topic = topic),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      );
+
+  Widget _profile(AppLanguage language) {
+    final t = language.text;
+    final profile = _playerProfile;
+    return ListView(
+      key: const PageStorageKey('pilot-profile'),
+      padding: const EdgeInsets.all(16),
+      children: [
+        GamePanel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (profile == null)
+                Text(
+                  t('Pilot account', 'Akun pilot'),
+                  style: Theme.of(context).textTheme.titleLarge,
+                )
+              else
+                Row(
+                  children: [
+                    CircleAvatar(child: Icon(pilotAvatarIcon(profile.avatar))),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            profile.displayName,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          Text(
+                            profile.language.label,
+                            style: const TextStyle(color: textMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 8),
+              Text(
+                t(
+                  'Discover shows the topics you’ve been invited to.',
+                  'Jelajahi menampilkan topik yang mengundangmu.',
                 ),
               ),
-            ),
-        ],
-      );
-    },
-  );
-
-  Widget _profile() => ListView(
-    padding: const EdgeInsets.all(16),
-    children: [
-      GamePanel(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Pilot account',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 6),
-            const Text('Discover shows the topics you’ve been invited to.'),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: _signingOut ? null : _signOut,
-              icon: const Icon(Icons.logout),
-              label: const Text('Sign out'),
-            ),
-          ],
+              if (profile != null) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => _editProfile(profile),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: Text(t('Edit profile', 'Ubah profil')),
+                ),
+              ],
+            ],
+          ),
         ),
+        if (profile != null) ...[
+          const SizedBox(height: 12),
+          GamePanel(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.lightbulb_outline),
+                  title: Text(t('How to play', 'Cara bermain')),
+                  onTap: () => _showProfileInfo(
+                    language,
+                    t('How to play', 'Cara bermain'),
+                    PilotGuide(language: language),
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.privacy_tip_outlined),
+                  title: Text(
+                    t('Privacy and pilot rules', 'Privasi dan aturan pilot'),
+                  ),
+                  onTap: () => _showProfileInfo(
+                    language,
+                    t('Privacy and pilot rules', 'Privasi dan aturan pilot'),
+                    PilotNotice(language: language),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: _signingOut ? null : _signOut,
+            icon: const Icon(Icons.logout),
+            label: Text(t('Sign out', 'Keluar')),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showProfileInfo(AppLanguage language, String heading, Widget content) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(heading),
+        content: content,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(language.text('Close', 'Tutup')),
+          ),
+        ],
       ),
-    ],
-  );
+    );
+  }
 }
 
 class _Room extends StatefulWidget {
@@ -672,11 +888,14 @@ class _RoomState extends State<_Room> {
   Widget build(BuildContext context) => Scaffold(
     appBar: ngobrolAppBar(
       mode: PlayMode.pilot,
+      language: AppLanguage.of(context),
       leading: BackButton(onPressed: widget.onBack),
       title: widget.topic.title,
       actions: [
         IconButton(
-          tooltip: 'Refresh topic',
+          tooltip: AppLanguage.of(
+            context,
+          ).text('Refresh topic', 'Muat ulang topik'),
           onPressed: _busy ? null : _refresh,
           icon: const Icon(Icons.refresh),
         ),
@@ -701,7 +920,9 @@ class _RoomState extends State<_Room> {
                 child: TopicNavigation(
                   selected: _area,
                   onChanged: (value) => setState(() => _area = value),
-                  detailsLabel: 'Review',
+                  detailsLabel: AppLanguage.of(
+                    context,
+                  ).text('Review', 'Tinjau'),
                 ),
               ),
               if (_area == RoomDestination.details)

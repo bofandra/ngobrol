@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
+import 'app_language.dart';
 
 import 'playtest_theme.dart';
 
@@ -18,21 +21,30 @@ enum HomeDestination { discover, profile }
 enum RoomDestination { talk, map, details }
 
 class NgobrolMaterialApp extends StatelessWidget {
-  const NgobrolMaterialApp({super.key, required this.home});
+  const NgobrolMaterialApp({
+    super.key,
+    required this.home,
+    this.language = AppLanguage.english,
+  });
 
   final Widget home;
+  final AppLanguage language;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'ngobrol.',
     theme: playtestTheme(),
+    locale: Locale(language.code),
+    supportedLocales: const [Locale('en'), Locale('id')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
     home: home,
   );
 }
 
 AppBar ngobrolAppBar({
   required PlayMode mode,
+  AppLanguage language = AppLanguage.english,
   String? title,
   Widget? leading,
   List<Widget> actions = const [],
@@ -68,7 +80,9 @@ AppBar ngobrolAppBar({
           const SizedBox(width: 5),
           Flexible(
             child: Text(
-              mode.label,
+              mode == PlayMode.pilot
+                  ? language.text(mode.label, 'Pilot khusus undangan')
+                  : mode.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
@@ -103,7 +117,11 @@ class NgobrolHome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: ngobrolAppBar(mode: mode, actions: actions),
+    appBar: ngobrolAppBar(
+      mode: mode,
+      language: AppLanguage.of(context),
+      actions: actions,
+    ),
     body: SafeArea(bottom: false, child: PlaytestFrame(child: child)),
     bottomNavigationBar: PlaytestFrame(
       heightFactor: 1,
@@ -113,16 +131,16 @@ class NgobrolHome extends StatelessWidget {
           FocusManager.instance.primaryFocus?.unfocus();
           onDestinationChanged(HomeDestination.values[index]);
         },
-        destinations: const [
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.explore_outlined),
-            selectedIcon: Icon(Icons.explore, color: teal),
-            label: 'Discover',
+            icon: const Icon(Icons.explore_outlined),
+            selectedIcon: const Icon(Icons.explore, color: teal),
+            label: AppLanguage.of(context).text('Discover', 'Jelajahi'),
           ),
           NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person, color: teal),
-            label: 'Profile',
+            icon: const Icon(Icons.person_outline),
+            selectedIcon: const Icon(Icons.person, color: teal),
+            label: AppLanguage.of(context).text('Profile', 'Profil'),
           ),
         ],
       ),
@@ -147,10 +165,13 @@ class TopicNavigation extends StatelessWidget {
     width: double.infinity,
     child: SegmentedButton<RoomDestination>(
       segments: [
-        const ButtonSegment(value: RoomDestination.talk, label: Text('Talk')),
-        const ButtonSegment(
+        ButtonSegment(
+          value: RoomDestination.talk,
+          label: Text(AppLanguage.of(context).text('Talk', 'Diskusi')),
+        ),
+        ButtonSegment(
           value: RoomDestination.map,
-          label: Text('Living Map'),
+          label: Text(AppLanguage.of(context).text('Living Map', 'Peta Hidup')),
         ),
         ButtonSegment(
           value: RoomDestination.details,

@@ -2,9 +2,11 @@ import 'dart:math';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'app_language.dart';
 import 'backend.dart';
 import 'discussion.dart';
 import 'pilot_graph.dart';
+import 'pilot_profile.dart';
 import 'pilot_recovery.dart';
 
 typedef PilotAccount = ({String id, String email});
@@ -99,6 +101,14 @@ abstract interface class PilotBackend {
   Future<void> signOut();
   Future<bool> verifySession();
   PilotRecovery? get recovery;
+  bool get onboardingEnabled;
+  Future<PilotProfile?> profile();
+  Future<PilotProfile> saveProfile(
+    String displayName,
+    PilotAvatar avatar,
+    AppLanguage language,
+    String noticeVersion,
+  );
   Future<List<DiscussionTopic>> topics();
   Future<PilotDiscussion> discussion(String topicId);
   Future<SharedPost> post(String topicId, PilotPostRequest request);
@@ -114,11 +124,17 @@ abstract interface class PilotBackend {
 }
 
 class SupabasePilotBackend implements PilotBackend {
-  SupabasePilotBackend(this.client, {this.recovery});
+  SupabasePilotBackend(
+    this.client, {
+    this.recovery,
+    this.onboardingEnabled = false,
+  });
 
   final SupabaseClient client;
   @override
   final PilotRecovery? recovery;
+  @override
+  final bool onboardingEnabled;
   static const _postColumns = 'id,author_id,kind,body,created_at';
 
   static Future<SupabasePilotBackend> connect() async {
@@ -152,6 +168,9 @@ class SupabasePilotBackend implements PilotBackend {
     return SupabasePilotBackend(
       Supabase.instance.client,
       recovery: recoveryEnabled ? PilotRecovery(uri, key) : null,
+      onboardingEnabled: const bool.fromEnvironment(
+        'NGOBROL_ENABLE_PILOT_ONBOARDING',
+      ),
     );
   }
 
@@ -218,6 +237,34 @@ class SupabasePilotBackend implements PilotBackend {
 
   @override
   Future<void> signOut() => client.auth.signOut(scope: SignOutScope.local);
+
+  @override
+  Future<PilotProfile?> profile() async {
+    final row = await client
+        .from('pilot_profiles')
+        .select('display_name,avatar,language,notice_version,acknowledged_at')
+        .maybeSingle();
+    return row == null ? null : PilotProfile.fromRow(row);
+  }
+
+  @override
+  Future<PilotProfile> saveProfile(
+    String displayName,
+    PilotAvatar avatar,
+    AppLanguage language,
+    String noticeVersion,
+  ) async {
+    final row = await client.rpc<Map<String, dynamic>>(
+      'save_pilot_profile',
+      params: {
+        'p_display_name': displayName,
+        'p_avatar': avatar.name,
+        'p_language': language.code,
+        'p_notice_version': noticeVersion,
+      },
+    );
+    return PilotProfile.fromRow(row);
+  }
 
   @override
   Future<List<DiscussionTopic>> topics() async {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app_language.dart';
 import 'app_shell.dart';
 import 'pilot_backend.dart';
 import 'pilot_recovery.dart';
@@ -145,11 +146,11 @@ class PilotSessionGate extends StatefulWidget {
   const PilotSessionGate({
     super.key,
     required this.backend,
-    required this.child,
+    required this.homeBuilder,
   });
 
   final PilotBackend backend;
-  final Widget child;
+  final Widget Function(ValueChanged<AppLanguage>) homeBuilder;
 
   @override
   State<PilotSessionGate> createState() => _PilotSessionGateState();
@@ -157,6 +158,7 @@ class PilotSessionGate extends StatefulWidget {
 
 class _PilotSessionGateState extends State<PilotSessionGate> {
   var _status = _SessionStatus.checking;
+  var _language = AppLanguage.english;
   bool _checking = false;
   bool _signingOut = false;
   String? _notice;
@@ -223,8 +225,11 @@ class _PilotSessionGateState extends State<PilotSessionGate> {
     // Changing this key disposes private routes and dialogs on access loss.
     return NgobrolMaterialApp(
       key: ValueKey(valid),
+      language: _language,
       home: valid
-          ? widget.child
+          ? widget.homeBuilder((language) {
+              if (_language != language) setState(() => _language = language);
+            })
           : Scaffold(
               appBar: ngobrolAppBar(mode: PlayMode.pilot),
               body: SafeArea(
