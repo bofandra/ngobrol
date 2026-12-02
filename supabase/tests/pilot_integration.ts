@@ -355,7 +355,24 @@ Deno.test("Supabase pilot with two real Auth sessions and persistent drafts", as
       503,
       "AI generation can be disabled while review remains available",
     );
+    const topicInput = {
+      p_request_id: crypto.randomUUID(),
+      p_title: "How can neighbors share useful seeds?",
+      p_context: "Synthetic notes about seed sharing.",
+      p_visibility: "private",
+    };
+    await expectStatus(
+      await submitTopic(guest, topicInput),
+      401,
+      "Guest cannot create topics",
+    );
+    await expectStatus(
+      await submitTopic(a.request, topicInput),
+      403,
+      "Topic creation requires the current pilot notice",
+    );
     await verifyPilotProfiles(a, b, guest);
+    await verifyTopicCreation(a, b, admin, topicInput);
     await verifyGraphReview({
       a: a.request,
       b: b.request,
@@ -519,6 +536,11 @@ Deno.test("Supabase pilot with two real Auth sessions and persistent drafts", as
       ),
       [],
     );
+    await expectStatus(
+      await submitTopic(newSession, topicInput),
+      403,
+      "Revoked JWT cannot create a topic",
+    );
     for (const token of [b.refreshToken, signedIn.refresh_token]) {
       const refresh = await guest("/auth/v1/token?grant_type=refresh_token", {
         method: "POST",
@@ -537,6 +559,14 @@ Deno.test("Supabase pilot with two real Auth sessions and persistent drafts", as
         method: "DELETE",
       }),
     ];
+    if (users.length) {
+      cleanup.push(
+        await admin(
+          `/rest/v1/pilot_topics?created_by=in.(${users.join(",")})`,
+          { method: "DELETE" },
+        ),
+      );
+    }
     for (const id of users) {
       cleanup.push(
         await admin(`/auth/v1/admin/users/${id}`, { method: "DELETE" }),
@@ -549,6 +579,141 @@ Deno.test("Supabase pilot with two real Auth sessions and persistent drafts", as
     }
   }
 });
+
+function submitTopic(
+  player: ReturnType<typeof client>,
+  input: Record<string, unknown>,
+) {
+  return player("/rest/v1/rpc/create_pilot_topic", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+async function verifyTopicCreation(
+  a: { id: string; request: ReturnType<typeof client> },
+  b: { id: string; request: ReturnType<typeof client> },
+  admin: ReturnType<typeof client>,
+  input: {
+    p_request_id: string;
+    p_title: string;
+    p_context: string;
+    p_visibility: string;
+  },
+) {
+  const table = "/rest/v1/pilot_topics";
+  const requestFilter = `creation_request_id=eq.${input.p_request_id}`;
+  for (
+    const override of [
+      { p_title: "Too short" },
+      { p_title: "x".repeat(121) },
+      { p_title: "   \t\n" },
+      { p_context: "x".repeat(2001) },
+      { p_visibility: "public" },
+      { p_request_id: null },
+    ]
+  ) {
+    await expectStatus(
+      await submitTopic(a.request, { ...input, ...override }),
+      422,
+      "Invalid or public topic creation denied",
+    );
+  }
+  assert.deepEqual(
+    await json(
+      await a.request(`${table}?${requestFilter}`),
+      200,
+      "Invalid submissions left no topic",
+    ),
+    [],
+  );
+
+  const [saved, same] = await Promise.all([
+    submitTopic(a.request, input).then((res) =>
+      json(res, 200, "Create private topic")
+    ),
+    submitTopic(a.request, input).then((res) =>
+      json(res, 200, "Retry create request")
+    ),
+  ]);
+  assert.deepEqual(same, saved);
+  assert.equal(saved.owner_id, a.id);
+  assert.equal(saved.created_by, a.id);
+  assert.equal(saved.visibility, "private");
+  assert.equal(saved.context, input.p_context);
+  assert.deepEqual(
+    await json(
+      await a.request(`${table}?${requestFilter}`),
+      200,
+      "Exactly one topic per request",
+    ),
+    [saved],
+  );
+  await expectStatus(
+    await submitTopic(a.request, {
+      ...input,
+      p_context: "A different context.",
+    }),
+    409,
+    "Same actor and key with changed data conflicts",
+  );
+  const memberFilter = `topic_id=eq.${saved.id}&user_id=eq.${a.id}`;
+  const members = "/rest/v1/pilot_topic_members";
+  assert.deepEqual(
+    await json(
+      await a.request(`${members}?${memberFilter}&select=user_id,role`),
+      200,
+      "Creator immediately has one steward membership",
+    ),
+    [{ user_id: a.id, role: "steward" }],
+  );
+  await expectStatus(
+    await admin(`${members}?${memberFilter}`, { method: "DELETE" }),
+    409,
+    "An owned topic must keep its owner membership",
+  );
+  await expectStatus(
+    await a.request(table, {
+      method: "POST",
+      body: JSON.stringify({ title: "Bypass the creation procedure" }),
+    }),
+    403,
+    "Client cannot insert a topic directly",
+  );
+
+  assert.deepEqual(
+    await json(
+      await b.request(`${table}?id=eq.${saved.id}`),
+      200,
+      "Second account cannot see private topic metadata",
+    ),
+    [],
+  );
+  await expectStatus(
+    await b.request("/rest/v1/rpc/create_pilot_post", {
+      method: "POST",
+      body: JSON.stringify({
+        p_topic_id: saved.id,
+        p_request_id: crypto.randomUUID(),
+        p_kind: "Question",
+        p_body: "Cannot post to an uninvited topic.",
+      }),
+    }),
+    403,
+    "Second account cannot post to the private topic",
+  );
+  const own = await json(
+    await submitTopic(b.request, {
+      ...input,
+      p_context: null,
+    }),
+    200,
+    "A different actor can use the same request ID",
+  );
+  assert.notEqual(own.id, saved.id);
+  assert.equal(own.owner_id, b.id);
+  assert.equal(own.context, "");
+}
 
 async function verifyPilotProfiles(
   a: { id: string; request: ReturnType<typeof client> },

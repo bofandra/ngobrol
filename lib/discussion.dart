@@ -1,8 +1,13 @@
 class DiscussionTopic {
-  const DiscussionTopic({required this.id, required this.title});
+  const DiscussionTopic({
+    required this.id,
+    required this.title,
+    this.context = '',
+  });
 
   final String id;
   final String title;
+  final String context;
 }
 
 const contributionKinds = ['Question', 'Answer', 'Suggestion'];

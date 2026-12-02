@@ -23,6 +23,31 @@ class _Pilot implements PilotBackend {
   @override
   bool onboardingEnabled = false;
   int topicsRead = 0;
+  @override
+  bool topicCreationEnabled = false;
+  bool loseTopicResponse = false;
+  final topicAttempts = <PilotCreateTopicRequest>[];
+  final createdTopics = <String, Map<String, DiscussionTopic>>{};
+
+  @override
+  Future<DiscussionTopic> createTopic(PilotCreateTopicRequest request) async {
+    topicAttempts.add(request);
+    final byRequest = createdTopics.putIfAbsent(account!.id, () => {});
+    final topic = byRequest.putIfAbsent(
+      request.id,
+      () => DiscussionTopic(
+        id: 'new-topic',
+        title: request.title,
+        context: request.context,
+      ),
+    );
+    if (loseTopicResponse) {
+      loseTopicResponse = false;
+      throw TimeoutException('Simulated lost topic response');
+    }
+    return topic;
+  }
+
   final profiles = <String, PilotProfile>{};
 
   @override
@@ -87,6 +112,7 @@ class _Pilot implements PilotBackend {
   Future<List<DiscussionTopic>> topics() async {
     topicsRead++;
     return [
+      ...?createdTopics[account?.id]?.values,
       const DiscussionTopic(id: 'shared', title: 'Shared pilot topic'),
       if (account?.id == 'one@example.com')
         const DiscussionTopic(id: 'private', title: 'Private pilot topic'),
@@ -720,6 +746,74 @@ void main() {
     expect(find.text('Dara Leaf'), findsOneWidget);
     expect(backend.topicsRead, 0);
   });
+
+  testWidgets(
+    'Private topic retries the same request and opens Talk with context',
+    (tester) async {
+      final backend = _Pilot()
+        ..onboardingEnabled = true
+        ..topicCreationEnabled = true
+        ..loseTopicResponse = true;
+      backend.profiles['one@example.com'] = PilotProfile(
+        displayName: 'Dara Leaf',
+        avatar: PilotAvatar.leaf,
+        language: AppLanguage.english,
+        noticeVersion: pilotNoticeVersion,
+        acknowledgedAt: DateTime.utc(2026, 12, 2),
+      );
+      addTearDown(backend._accounts.close);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(PilotApp(backend: backend));
+      await _logIn(tester, 'one@example.com');
+      await tester.tap(find.text('Create new topic'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Only topic members'), findsOneWidget);
+
+      final submit = find.text('Create private topic');
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Use 10–120 characters for your question.'),
+        findsOneWidget,
+      );
+      expect(backend.topicAttempts, isEmpty);
+
+      const question = 'How can neighbors share useful seeds?';
+      const topicContext = 'Compare shared gardens and seed swaps.';
+      final fields = find.byType(TextFormField);
+      await tester.ensureVisible(fields.first);
+      await tester.enterText(fields.first, '  $question  ');
+      await tester.ensureVisible(fields.last);
+      await tester.enterText(fields.last, topicContext);
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Could not confirm topic creation'),
+        findsOneWidget,
+      );
+      expect(backend.topicAttempts, hasLength(1));
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(backend.topicAttempts, hasLength(2));
+      expect(backend.topicAttempts.first, backend.topicAttempts.last);
+      expect(backend.createdTopics.values.single, hasLength(1));
+      expect(find.text(question), findsOneWidget);
+      expect(find.text('Talk'), findsOneWidget);
+      expect(find.text(topicContext), findsOneWidget);
+      expect(find.textContaining('XP'), findsNothing);
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text(question), findsOneWidget);
+      expect(backend.topicsRead, greaterThan(1));
+    },
+  );
 
   testWidgets('Pilot reuses post and draft IDs after a lost response', (
     tester,

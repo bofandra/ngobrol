@@ -10,7 +10,7 @@ class Topic extends DiscussionTopic {
     required super.id,
     required super.title,
     required this.category,
-    required this.context,
+    required super.context,
     this.art,
     this.shared = false,
     this.seedPosts = const [],
@@ -18,7 +18,6 @@ class Topic extends DiscussionTopic {
   });
 
   final String category;
-  final String context;
   final String? art;
   final bool shared;
   final List<Contribution> seedPosts;

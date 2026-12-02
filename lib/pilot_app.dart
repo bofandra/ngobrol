@@ -12,6 +12,7 @@ import 'pilot_profile_view.dart';
 import 'pilot_review.dart';
 import 'pilot_revision.dart';
 import 'pilot_revision_view.dart';
+import 'playtest_forms.dart';
 import 'playtest_theme.dart';
 
 class PilotApp extends StatelessWidget {
@@ -68,6 +69,7 @@ class _TopicsState extends State<_Topics> {
   PilotProfile? _playerProfile;
   bool _loadingProfile = false;
   bool _profileFailed = false;
+  bool _refreshOnRoomClose = false;
 
   @override
   void initState() {
@@ -107,6 +109,32 @@ class _TopicsState extends State<_Topics> {
       ),
     );
     if (mounted && saved != null) _setProfile(saved);
+  }
+
+  Future<void> _createTopic() async {
+    PilotCreateTopicRequest? pending;
+    final topic = await Navigator.of(context).push<DiscussionTopic>(
+      MaterialPageRoute(
+        builder: (_) => CreateTopicScreen(
+          createPilotTopic: (title, context) {
+            final previous = pending;
+            final request =
+                previous != null &&
+                    previous.title == title &&
+                    previous.context == context
+                ? previous
+                : (id: pilotRequestId(), title: title, context: context);
+            pending = request;
+            return widget.backend.createTopic(request);
+          },
+        ),
+      ),
+    );
+    if (!mounted || topic == null) return;
+    setState(() {
+      _topic = topic;
+      _refreshOnRoomClose = true;
+    });
   }
 
   void _refresh() => setState(() => _topics = widget.backend.topics());
@@ -190,7 +218,13 @@ class _TopicsState extends State<_Topics> {
       }
     }
     if (_topic case final topic?) {
-      void close() => setState(() => _topic = null);
+      void close() => setState(() {
+        _topic = null;
+        if (_refreshOnRoomClose) {
+          _refreshOnRoomClose = false;
+          _topics = widget.backend.topics();
+        }
+      });
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
@@ -217,7 +251,30 @@ class _TopicsState extends State<_Topics> {
           ),
       ],
       child: switch (_destination) {
-        HomeDestination.discover => _discover(language),
+        HomeDestination.discover =>
+          widget.backend.topicCreationEnabled && profile != null
+              ? Column(
+                  children: [
+                    Expanded(child: _discover(language)),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          icon: const Icon(Icons.add_circle_outline),
+                          onPressed: _createTopic,
+                          label: Text(
+                            language.text(
+                              'Create new topic',
+                              'Buat topik baru',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : _discover(language),
         HomeDestination.profile => _profile(language),
       },
     );
@@ -972,6 +1029,11 @@ class _RoomState extends State<_Room> {
     padding: const EdgeInsets.all(16),
     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
     children: [
+      if (widget.topic.context.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: GamePanel(child: Text(widget.topic.context)),
+        ),
       GamePanel(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

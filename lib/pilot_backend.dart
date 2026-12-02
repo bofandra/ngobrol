@@ -10,6 +10,7 @@ import 'pilot_profile.dart';
 import 'pilot_recovery.dart';
 
 typedef PilotAccount = ({String id, String email});
+typedef PilotCreateTopicRequest = ({String id, String title, String context});
 typedef PilotPostRequest = ({String id, String kind, String body});
 typedef PilotDraftRequest = ({String id, List<String> sources});
 
@@ -102,6 +103,7 @@ abstract interface class PilotBackend {
   Future<bool> verifySession();
   PilotRecovery? get recovery;
   bool get onboardingEnabled;
+  bool get topicCreationEnabled;
   Future<PilotProfile?> profile();
   Future<PilotProfile> saveProfile(
     String displayName,
@@ -110,6 +112,7 @@ abstract interface class PilotBackend {
     String noticeVersion,
   );
   Future<List<DiscussionTopic>> topics();
+  Future<DiscussionTopic> createTopic(PilotCreateTopicRequest request);
   Future<PilotDiscussion> discussion(String topicId);
   Future<SharedPost> post(String topicId, PilotPostRequest request);
   Future<PilotDraftStatus> draft(String topicId, PilotDraftRequest request);
@@ -128,6 +131,7 @@ class SupabasePilotBackend implements PilotBackend {
     this.client, {
     this.recovery,
     this.onboardingEnabled = false,
+    this.topicCreationEnabled = false,
   });
 
   final SupabaseClient client;
@@ -135,6 +139,8 @@ class SupabasePilotBackend implements PilotBackend {
   final PilotRecovery? recovery;
   @override
   final bool onboardingEnabled;
+  @override
+  final bool topicCreationEnabled;
   static const _postColumns = 'id,author_id,kind,body,created_at';
 
   static Future<SupabasePilotBackend> connect() async {
@@ -170,6 +176,9 @@ class SupabasePilotBackend implements PilotBackend {
       recovery: recoveryEnabled ? PilotRecovery(uri, key) : null,
       onboardingEnabled: const bool.fromEnvironment(
         'NGOBROL_ENABLE_PILOT_ONBOARDING',
+      ),
+      topicCreationEnabled: const bool.fromEnvironment(
+        'NGOBROL_ENABLE_PILOT_TOPIC_CREATION',
       ),
     );
   }
@@ -268,19 +277,42 @@ class SupabasePilotBackend implements PilotBackend {
 
   @override
   Future<List<DiscussionTopic>> topics() async {
-    final rows = await client
-        .from('pilot_topics')
-        .select('id,title')
-        .order('created_at', ascending: false)
-        .order('id');
-    return rows
-        .map(
-          (row) => DiscussionTopic(
-            id: row['id'] as String,
-            title: row['title'] as String,
-          ),
+    final List<Map<String, dynamic>> rows;
+    try {
+      rows = await _topicRows('id,title,context');
+    } on PostgrestException catch (error) {
+      if (error.code != '42703' && error.code != 'PGRST204') rethrow;
+      return (await _topicRows('id,title')).map(_topicFromRow).toList();
+    }
+    return rows.map(_topicFromRow).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> _topicRows(String columns) => client
+      .from('pilot_topics')
+      .select(columns)
+      .order('created_at', ascending: false)
+      .order('id');
+
+  DiscussionTopic _topicFromRow(Map<String, dynamic> row) => DiscussionTopic(
+    id: row['id'] as String,
+    title: row['title'] as String,
+    context: row['context'] as String? ?? '',
+  );
+
+  @override
+  Future<DiscussionTopic> createTopic(PilotCreateTopicRequest request) async {
+    final row = await client
+        .rpc<Map<String, dynamic>>(
+          'create_pilot_topic',
+          params: {
+            'p_request_id': request.id,
+            'p_title': request.title,
+            'p_context': request.context,
+            'p_visibility': 'private',
+          },
         )
-        .toList();
+        .timeout(const Duration(seconds: 12));
+    return _topicFromRow(row);
   }
 
   @override
