@@ -6,7 +6,7 @@ Build the credential-free release from [draft PR #1](https://github.com/bofandra
 
 1. In Discover, search for **hermit** and open **What makes a good home for a hermit crab?**
 2. In Talk, choose **Question**, enter **What about changing tides?**, and send. Your post, a simulated facilitator prompt, and a 5 XP increase should appear.
-3. Open **Map**, inspect the direction and polarity of **Shell weight → Mobility (−)**, and open **List (5)**. Agree with a relationship, switch to Disagree, or select your vote again to withdraw. The counts show community agreement.
+3. Open **Living Map**, inspect the direction and polarity of **Shell weight → Mobility (−)**, and open **List (5)**. Agree with a relationship, switch to Disagree, or select your vote again to withdraw. The counts show community agreement.
 4. Choose **Suggest map change**. Enter **Tide height** as the cause, **Dry ground** as the effect, **Opposite (−)**, and **Incoming water covers dry ground** as the rationale. The proposal should appear in **Pending proposals**, and the relationship count should stay at five.
 5. Return to Discover, open Profile, and check the contribution history. Reopen the topic to confirm that the discussion and proposal are still available during the session.
 6. Choose **Create new topic** from Discover. Enter a question between 10 and 120 characters and optional context. Start the topic, return to Discover, and clear any search filter to find it again.

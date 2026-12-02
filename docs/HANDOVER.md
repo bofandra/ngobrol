@@ -1,6 +1,6 @@
 # Ngobrol project handover
 
-Updated 2026-12-02. [PR #1](https://github.com/bofandra/ngobrol/pull/1) merged the Flutter demo and [PR #2](https://github.com/bofandra/ngobrol/pull/2) merged the public beta plan. The local S0/S1 checkpoint is on `codex/public-beta-readiness`.
+Updated 2026-12-02. [PR #1](https://github.com/bofandra/ngobrol/pull/1) merged the Flutter demo and [PR #2](https://github.com/bofandra/ngobrol/pull/2) merged the public beta plan. The local S0/S1 and NGB-020 checkpoints are on `codex/public-beta-readiness`.
 
 ## Start here
 
@@ -142,6 +142,16 @@ Code and test checkpoint `efd3849` on `codex/public-beta-readiness`, based on `7
 - **Pilot browser.** Chrome at 360 × 844 and 390 × 844 used two local Auth accounts with external requests blocked. A member examined the diff and submitted an edit, a steward reviewed the cited post and published version 2, and the member proposed restoring version 1. A separate steward review published the restoration as version 3.
 - **Android candidate.** The loopback pilot build `build/beta-android/ngobrol-pilot-loopback-0.1.0-4.aab` was signed locally on JDK 17. Bundletool 1.18.3 verified package `com.bofandra.ngobrol`, min SDK 24, target SDK 36, page alignment of 16 KB and the Internet permission. Its SHA-256 is `f7f1a83fa295474d6539126ad564f748637c5c4ca5a482303f07b8bf813ce4e0`. The generated APK installed on the API 36, 16 KB emulator, signed in with a synthetic account and opened the invited room with Living Map navigation. Play Console installation remains unverified.
 
+## Public beta S2 shared app shell
+
+NGB-020 code checkpoint `bdc4072` uses [shared navigation](../lib/app_shell.dart) and [discussion types](../lib/discussion.dart). Discover and Profile use the same shell. Topic rooms place Talk and Living Map first, with Insights for the playtest and Review for the pilot. The header shows the active mode. The sandbox label scopes synced posts, and the offline playtest discloses session-only progress.
+
+- Pilot Profile provides sign-out and describes where to find invitations. It displays neither email nor session XP. The authenticated navigator belongs to the current account, so session loss or account changes close topic views and review dialogs.
+- The shared topic type carries ID and title. Both composers use the same post kinds and length validation. The pilot repository still fetches invited topics and uses its existing authorization and persistence.
+- Flutter 3.35.2 and Dart 3.9.0 passed locked resolution, analysis, all 22 widget and unit tests, and both no-CDN Web builds. Tests include dismissal of an open steward review on sign-out and the existing compact offline composer check. Web builds retained the Cupertino icon diagnostic.
+- Chrome verified offline search, topic creation, contribution, votes, proposals, and Profile at 360 × 800 and 1280 × 900. The invite-only build passed Discover and Profile navigation, graph edit and restore, and Profile sign-out with two Auth accounts at 360 × 844 and 390 × 844. Both runs blocked external requests.
+- Local PostgreSQL policy SQL and both Deno checks passed with two distinct Auth sessions. This slice adds no migrations. Android was last verified in S1, and this checkpoint was verified on Web and in Flutter tests.
+
 ### Next task
 
-Begin NGB-020, the shared offline and online navigation and domain contracts, with invite-only membership. Public beta remains **NO-GO**. Signup, self-service membership, realtime, voting, XP, moderation, retention, operations and distribution remain open gates. Coordinate a future approved graph migration with the pilot client update before allowing the first member publication.
+Begin NGB-021, pilot session lifecycle and identity, with expiry, revocation and recovery tests using synthetic accounts. Public beta remains **NO-GO**. Public registration stays disabled while self-service access, moderation, retention, operations and distribution gates remain open.

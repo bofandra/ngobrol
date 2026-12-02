@@ -74,7 +74,7 @@ flutter run -d chrome \
   --dart-define-from-file=.env.ngobrol.local.json
 ```
 
-Open a topic, send a contribution, and select up to six posts for **Request AI draft**. Under **Review**, expand a source to read the original post. The graph review migration enables steward decisions with a rationale and lets members browse committed versions in **Living Map**. Use **Refresh topic** to see other members' latest posts, drafts, and published changes. When a request times out, use the same contribution, sources, or **Retry same review** while the topic stays open.
+Find invited topics in **Discover** and use **Profile** to sign out. Open a topic, send a contribution, and select up to six posts for **Request AI draft**. Under **Review**, expand a source to read the original post. The graph review migration enables steward decisions with a rationale and lets members browse committed versions in **Living Map**. Use **Refresh topic** to see other members' latest posts, drafts, and published changes. When a request times out, use the same contribution, sources, or **Retry same review** while the topic stays open.
 
 For a local release preview, build with the same defines and serve the result on loopback.
 
